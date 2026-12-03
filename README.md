@@ -1,1 +1,66 @@
 # Nightfield
+
+**Farm by day. Raid by night.** An online multiplayer 2D game for 2 to 8 players in the browser.
+
+By day you plant, harvest and sell crops on your own plot. At night about a third of the players become raiders who disguise themselves as hay bales, barrels and pumpkins and try to steal ripe crops. Everyone else is a farmer with a lantern: light up a disguised raider, then catch them.
+
+This is the first playable prototype (milestone 1 of the design doc).
+
+## Run it
+
+Needs Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev        # normal speed: 5 min day, 3 min night
+npm run fast       # 6x faster phases and crop growth, for playtesting
+```
+
+Open http://localhost:3000, pick a name and a village code, and share the link (the **Invite** button copies it) so friends join the same village. On your local network, friends can open `http://<your-ip>:3000/?room=CODE`.
+
+Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (phase seconds), `BOTS=0` (no bot raiders).
+
+```bash
+FAST=1 DAY_S=75 NIGHT_S=40 BOTS=0 npm start &
+node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, steal, catch
+```
+
+## Controls
+
+| Action | Keyboard | Phone |
+| --- | --- | --- |
+| Move | WASD or arrows | Tap where to go |
+| Plant / harvest / sell / steal / catch | E or Space | Act button |
+| Choose seed | 1 to 5 | Seed buttons |
+| Hay bale (25 coins, max 3) | B | Bale button |
+| Disguise (raiders, at night) | Q | Disguise button |
+| Chat | Enter | |
+
+## Rules in this version
+
+- Crops: carrot, potato, corn, pumpkin, moonmelon. About 8% of crops ripen **golden** (8x value) and glow at night.
+- Ripe crops left in the field overnight gain a **moonlight bonus** (x1.5) if nobody steals them: the risk-and-reward of the night.
+- Raiders carry up to 3 crops and must run back to the forest on the left. Grabbing a crop breaks your disguise; moving while disguised makes you wobble.
+- Farmers can only catch a disguised raider who is inside their lantern cone. A catch returns the stolen crops and pays a 40-coin bounty.
+- A farm can lose at most 20% of its ripe crops per night (at least 1).
+- With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
+- Dawn shows the best steal and the best catch.
+
+## Code layout
+
+```
+src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)
+src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
+src/client/   main.ts (input, canvas drawing, HUD)
+public/       index.html, style.css (compiled JS goes to public/js)
+scripts/      smoke-test.mjs
+```
+
+The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.
+
+## Next
+
+- Villager NPCs to hide among, traps, a guard dog
+- Accounts and saved farms, offline growth
+- Pixel-art sprites and sound
+- Discord Activity, then mobile (Capacitor) and Steam (Electron)

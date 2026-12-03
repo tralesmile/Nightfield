@@ -1,0 +1,509 @@
+// One village: up to 8 players, the day/night/dawn cycle and every game rule.
+// The server is authoritative: clients only send inputs.
+
+import {
+  ACT_RANGE, BALE_COST, CATCH_BOUNTY, CATCH_RANGE, CROPS, DISGUISED_SPEED, FAST_DIVISOR, FOREST_W,
+  MARKET, inLantern, MAX_BALES, MAX_CARRY, MAX_PLAYERS, MOONLIGHT_BONUS,
+  MUTATION_CHANCE, MUTATION_MULT, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
+  PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
+  WORLD_W, plotRect, staticProps, tileCenter, type PropKind,
+} from "../shared/config.js";
+import type {
+  ClientMsg, CropView, Item, Phase, PlayerView, PropView, Role, ServerMsg,
+} from "../shared/types.js";
+import type { Socket } from "./ws.js";
+
+const FAST = process.env.FAST === "1";
+const TIME_SCALE = FAST ? FAST_DIVISOR : 1;
+// Optional overrides for playtests and automated tests (seconds).
+const DAY_SECONDS = Number(process.env.DAY_S) || PHASE_SECONDS.day / TIME_SCALE;
+const NIGHT_SECONDS = Number(process.env.NIGHT_S) || PHASE_SECONDS.night / TIME_SCALE;
+const BOTS = process.env.BOTS !== "0";
+const TICK_MS = 50;
+const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
+
+interface Player {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  face: number;
+  role: Role;
+  disguise: PropKind | null;
+  carrying: Item[];
+  caught: boolean;
+  coins: number;
+  inv: Item[];
+  seed: number;
+  plot: number;
+  bot: boolean;
+  socket: Socket | null;
+  lastRaidNight: number;
+  nightStolen: number;
+  nightCatches: number;
+  botThink: number;
+}
+
+interface Crop {
+  type: number;
+  growth: number; // seconds grown
+  mut: boolean;
+  bonus: number; // multiplier from surviving nights
+}
+
+interface Prop extends PropView {}
+
+let nextId = 1;
+
+export class Room {
+  readonly players = new Map<string, Player>();
+  private crops = new Map<string, Crop>(); // key "plot:tile"
+  private props: Prop[] = staticProps().map((p) => ({ ...p, owner: null }));
+  private phase: Phase = "day";
+  private timeLeft = DAY_SECONDS;
+  private night = 0;
+  private stealLeft = new Map<number, number>();
+  private timer: NodeJS.Timeout;
+  private tickCount = 0;
+
+  constructor(readonly code: string, private onEmpty: () => void) {
+    this.timer = setInterval(() => this.tick(TICK_MS / 1000), TICK_MS);
+  }
+
+  get humanCount(): number {
+    let n = 0;
+    for (const p of this.players.values()) if (!p.bot) n++;
+    return n;
+  }
+
+  // ---------- joining and leaving ----------
+
+  join(socket: Socket, rawName: string): void {
+    const used = new Set([...this.players.values()].map((p) => p.plot));
+    let plot = -1;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) { plot = i; break; }
+    if (plot < 0) {
+      send(socket, { t: "reject", reason: "This village is full (8 players)." });
+      socket.close();
+      return;
+    }
+    const name = cleanText(rawName, 16) || `Farmer ${plot + 1}`;
+    const id = `p${nextId++}`;
+    const r = plotRect(plot);
+    const p: Player = {
+      id, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
+      face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
+      carrying: [], caught: false, coins: START_COINS, inv: [], seed: 0, plot, bot: false, socket,
+      lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0,
+    };
+    this.players.set(id, p);
+    send(socket, { t: "welcome", id, room: this.code });
+    this.broadcast({ t: "event", text: `${name} joined the village` });
+    socket.onMessage = (text) => this.handle(p, text);
+    socket.onClose = () => this.leave(p);
+  }
+
+  private leave(p: Player): void {
+    if (!this.players.has(p.id)) return;
+    this.players.delete(p.id);
+    for (const key of [...this.crops.keys()]) if (key.startsWith(`${p.plot}:`)) this.crops.delete(key);
+    this.props = this.props.filter((pr) => pr.owner !== p.id);
+    this.broadcast({ t: "event", text: `${p.name} left` });
+    if (this.humanCount === 0) {
+      clearInterval(this.timer);
+      this.onEmpty();
+    }
+  }
+
+  // ---------- input ----------
+
+  private handle(p: Player, text: string): void {
+    let msg: ClientMsg;
+    try {
+      msg = JSON.parse(text) as ClientMsg;
+    } catch {
+      return;
+    }
+    switch (msg.t) {
+      case "input": {
+        const dx = Number(msg.dx) || 0;
+        const dy = Number(msg.dy) || 0;
+        const len = Math.hypot(dx, dy);
+        p.dx = len > 1 ? dx / len : dx;
+        p.dy = len > 1 ? dy / len : dy;
+        if (len > 0.1) p.face = Math.atan2(dy, dx);
+        break;
+      }
+      case "act":
+        this.act(p);
+        break;
+      case "disguise":
+        if (this.phase === "night" && p.role === "raider" && !p.caught) {
+          p.disguise = p.disguise ? null : PROP_KINDS[Math.floor(Math.random() * PROP_KINDS.length)];
+        }
+        break;
+      case "seed":
+        if (Number.isInteger(msg.i) && msg.i >= 0 && msg.i < CROPS.length) p.seed = msg.i;
+        break;
+      case "bale":
+        this.placeBale(p);
+        break;
+      case "chat": {
+        const t = cleanText(String(msg.text ?? ""), 120);
+        if (t) this.broadcast({ t: "chat", from: p.name, color: p.color, text: t });
+        break;
+      }
+    }
+  }
+
+  private act(p: Player): void {
+    if (this.phase === "day") return this.dayAct(p);
+    if (this.phase === "night" && !p.caught) {
+      if (p.role === "raider") this.steal(p);
+      else if (p.role === "farmer") this.tryCatch(p);
+    }
+  }
+
+  private dayAct(p: Player): void {
+    if (Math.hypot(p.x - MARKET.x, p.y - MARKET.y) < STATION_RANGE) {
+      if (p.inv.length === 0) return this.tell(p, "Nothing to sell. Harvest ripe crops first.");
+      const total = p.inv.reduce((s, it) => s + it.value, 0);
+      p.coins += total;
+      this.tell(p, `Sold ${p.inv.length} crops for ${total} coins`);
+      p.inv = [];
+      return;
+    }
+    if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) < STATION_RANGE) {
+      return this.placeBale(p, true);
+    }
+    const tile = this.nearestTile(p, p.plot);
+    if (tile < 0) return this.tell(p, "Walk onto your plot to plant or harvest.");
+    const key = `${p.plot}:${tile}`;
+    const crop = this.crops.get(key);
+    if (!crop) {
+      const type = CROPS[p.seed];
+      if (p.coins < type.cost) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
+      p.coins -= type.cost;
+      this.crops.set(key, { type: p.seed, growth: 0, mut: Math.random() < MUTATION_CHANCE, bonus: 1 });
+      return;
+    }
+    if (crop.growth >= CROPS[crop.type].grow) {
+      this.crops.delete(key);
+      p.inv.push(this.itemFrom(crop, p.name));
+      if (crop.mut) this.broadcast({ t: "event", text: `${p.name} harvested a GOLDEN ${CROPS[crop.type].name}!` });
+    }
+  }
+
+  private placeBale(p: Player, fromShop = false): void {
+    if (this.phase !== "day") return this.tell(p, "Hay bales can only be placed by day");
+    const mine = this.props.filter((pr) => pr.owner === p.id).length;
+    if (mine >= MAX_BALES) return this.tell(p, `You already have ${MAX_BALES} hay bales`);
+    if (p.coins < BALE_COST) return this.tell(p, `A hay bale costs ${BALE_COST} coins`);
+    p.coins -= BALE_COST;
+    // From the shop, the bale is dropped beside your plot; otherwise where you stand.
+    const r = plotRect(p.plot);
+    const at = fromShop
+      ? { x: r.x - 26, y: r.y + 20 + mine * 40 }
+      : { x: p.x, y: p.y };
+    this.props.push({ x: Math.round(at.x), y: Math.round(at.y), kind: "bale", owner: p.id });
+    this.tell(p, "Hay bale placed: raiders hide in these, but so can you spot them");
+  }
+
+  private steal(p: Player): void {
+    if (p.carrying.length >= MAX_CARRY) return this.tell(p, "Hands full! Run back to the forest.");
+    let best: { key: string; plot: number; d: number } | null = null;
+    for (const [key, crop] of this.crops) {
+      const [plotS, tileS] = key.split(":");
+      const plot = Number(plotS);
+      const owner = this.ownerOf(plot);
+      if (!owner || owner.id === p.id) continue;
+      if (crop.growth < CROPS[crop.type].grow) continue;
+      const c = tileCenter(plot, Number(tileS));
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d < ACT_RANGE && (!best || d < best.d)) best = { key, plot, d };
+    }
+    if (!best) return;
+    const left = this.stealLeft.get(best.plot) ?? 0;
+    if (left <= 0) return this.tell(p, "This farm has lost enough tonight. Try another.");
+    const crop = this.crops.get(best.key)!;
+    const owner = this.ownerOf(best.plot)!;
+    this.crops.delete(best.key);
+    this.stealLeft.set(best.plot, left - 1);
+    p.carrying.push(this.itemFrom(crop, owner.name));
+    p.disguise = null; // grabbing a crop breaks your disguise
+  }
+
+  private tryCatch(p: Player): void {
+    let best: Player | null = null;
+    let bestD = Infinity;
+    for (const o of this.players.values()) {
+      if (o.role !== "raider" || o.caught) continue;
+      const d = Math.hypot(o.x - p.x, o.y - p.y);
+      if (d > CATCH_RANGE || d >= bestD) continue;
+      if (o.disguise && !inLantern(p, o)) continue; // a disguised raider must be lit up first
+      best = o;
+      bestD = d;
+    }
+    if (!best) return;
+    best.caught = true;
+    best.disguise = null;
+    best.dx = best.dy = 0;
+    for (const it of best.carrying) {
+      const owner = [...this.players.values()].find((o) => o.name === it.grower && !o.bot);
+      if (owner) owner.inv.push(it);
+    }
+    best.carrying = [];
+    p.coins += CATCH_BOUNTY;
+    p.nightCatches++;
+    this.broadcast({ t: "event", text: `${p.name} caught ${best.name}!`, big: true });
+  }
+
+  // ---------- simulation ----------
+
+  private tick(dt: number): void {
+    this.tickCount++;
+    this.timeLeft -= dt;
+    if (this.timeLeft <= 0) this.nextPhase();
+
+    // crops grow in every phase; FAST mode speeds growth up as much as the clock
+    for (const crop of this.crops.values()) {
+      const max = CROPS[crop.type].grow;
+      if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE);
+    }
+
+    for (const p of this.players.values()) {
+      if (p.bot) this.thinkBot(p, dt);
+      this.move(p, dt);
+      if (this.phase === "night" && p.role === "raider" && !p.caught && p.x < FOREST_W && p.carrying.length) {
+        const value = p.carrying.reduce((s, it) => s + it.value, 0);
+        p.nightStolen += value;
+        if (!p.bot) p.inv.push(...p.carrying);
+        this.broadcast({ t: "event", text: `${p.name} escaped with ${p.carrying.length} crops (${value} coins)` });
+        p.carrying = [];
+      }
+    }
+
+    if (this.tickCount % SEND_EVERY === 0) this.sendState();
+  }
+
+  private move(p: Player, dt: number): void {
+    if (p.caught) return;
+    const speed = p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
+    p.x = clamp(p.x + p.dx * speed * dt, PLAYER_RADIUS, WORLD_W - PLAYER_RADIUS);
+    p.y = clamp(p.y + p.dy * speed * dt, PLAYER_RADIUS, WORLD_H - PLAYER_RADIUS);
+  }
+
+  private nextPhase(): void {
+    if (this.phase === "day") this.startNight();
+    else if (this.phase === "night") this.startDawn();
+    else this.startDay();
+  }
+
+  private startNight(): void {
+    this.phase = "night";
+    this.night++;
+    this.timeLeft = NIGHT_SECONDS;
+    const humans = [...this.players.values()].filter((p) => !p.bot);
+    if (BOTS && humans.length < 2) this.addBot();
+    if (BOTS && humans.length < 4) this.addBot();
+
+    // raiders: about a third of the humans, longest-waiting first
+    const raiderCount = humans.length >= 3 ? Math.floor(humans.length / 3) : humans.length === 2 ? 1 : 0;
+    const order = [...humans].sort((a, b) => a.lastRaidNight - b.lastRaidNight || Math.random() - 0.5);
+    const raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
+
+    for (const p of this.players.values()) {
+      p.nightStolen = 0;
+      p.nightCatches = 0;
+      p.caught = false;
+      p.disguise = null;
+      p.carrying = [];
+      if (p.bot || raiders.has(p.id)) {
+        p.role = "raider";
+        p.lastRaidNight = this.night;
+        p.x = 40 + Math.random() * (FOREST_W - 60);
+        p.y = 80 + Math.random() * (WORLD_H - 160);
+      } else {
+        p.role = "farmer";
+        const r = plotRect(p.plot);
+        p.x = r.x + r.w / 2;
+        p.y = r.y + r.h + 26;
+      }
+      if (!p.bot) {
+        this.tell(p, p.role === "raider"
+          ? "You are a RAIDER. Sneak in, steal ripe crops, carry them to the forest."
+          : "You are a FARMER. Use your lantern to spot raiders and catch them.", true);
+      }
+    }
+
+    // each farm can lose at most 20% of its ripe crops (at least one)
+    this.stealLeft.clear();
+    for (const p of humans) {
+      let ripe = 0;
+      for (const [key, crop] of this.crops) {
+        if (key.startsWith(`${p.plot}:`) && crop.growth >= CROPS[crop.type].grow) ripe++;
+      }
+      this.stealLeft.set(p.plot, Math.max(1, Math.ceil(ripe * STEAL_CAP_SHARE)));
+    }
+  }
+
+  private startDawn(): void {
+    this.phase = "dawn";
+    this.timeLeft = PHASE_SECONDS.dawn; // dawn is short in every mode
+    const all = [...this.players.values()];
+    const thief = all.reduce<Player | null>((b, p) => (p.nightStolen > (b?.nightStolen ?? 0) ? p : b), null);
+    const catcher = all.reduce<Player | null>((b, p) => (p.nightCatches > (b?.nightCatches ?? 0) ? p : b), null);
+    const lines = [`Dawn of day ${this.night + 1}.`];
+    lines.push(thief ? `Best steal: ${thief.name} (${thief.nightStolen} coins)` : "Nothing was stolen!");
+    lines.push(catcher ? `Best catch: ${catcher.name} (${catcher.nightCatches})` : "No raiders were caught.");
+    this.broadcast({ t: "event", text: lines.join("  ·  "), big: true });
+
+    // crops left in the field overnight get the moonlight bonus
+    for (const crop of this.crops.values()) {
+      if (crop.growth >= CROPS[crop.type].grow) crop.bonus *= MOONLIGHT_BONUS;
+    }
+    for (const p of all) {
+      if (p.bot) this.players.delete(p.id);
+      else {
+        p.role = "none";
+        p.caught = false;
+        p.disguise = null;
+        p.carrying = [];
+      }
+    }
+  }
+
+  private startDay(): void {
+    this.phase = "day";
+    this.timeLeft = DAY_SECONDS;
+    this.broadcast({ t: "event", text: "A new day. Plant, harvest, sell, and get ready for tonight.", big: true });
+  }
+
+  // ---------- bots (fill nights when few humans play) ----------
+
+  private addBot(): void {
+    const names = ["Crow", "Fox", "Weasel", "Badger", "Magpie", "Rat"];
+    const id = `b${nextId++}`;
+    const bot: Player = {
+      id, name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
+      x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
+      coins: 0, inv: [], seed: 0, plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
+      nightCatches: 0, botThink: 0,
+    };
+    this.players.set(id, bot);
+  }
+
+  private thinkBot(b: Player, dt: number): void {
+    if (this.phase !== "night" || b.caught) { b.dx = b.dy = 0; return; }
+    b.botThink -= dt;
+    // freeze as a prop when a farmer is close
+    const near = [...this.players.values()].some(
+      (o) => o.role === "farmer" && Math.hypot(o.x - b.x, o.y - b.y) < 130,
+    );
+    if (near && b.carrying.length === 0) {
+      if (!b.disguise) b.disguise = PROP_KINDS[Math.floor(Math.random() * 3)];
+      b.dx = b.dy = 0;
+      return;
+    }
+    if (b.disguise && !near) b.disguise = null;
+    let target: { x: number; y: number } | null = null;
+    if (b.carrying.length >= 2 || (b.carrying.length > 0 && this.timeLeft < 20)) {
+      target = { x: 30, y: b.y };
+    } else {
+      let bestD = Infinity;
+      for (const [key, crop] of this.crops) {
+        if (crop.growth < CROPS[crop.type].grow) continue;
+        const [plotS, tileS] = key.split(":");
+        if ((this.stealLeft.get(Number(plotS)) ?? 0) <= 0) continue;
+        const c = tileCenter(Number(plotS), Number(tileS));
+        const d = Math.hypot(c.x - b.x, c.y - b.y);
+        if (d < bestD) { bestD = d; target = c; }
+      }
+      if (target && bestD < ACT_RANGE - 6) { this.steal(b); return; }
+      if (!target) target = b.carrying.length ? { x: 30, y: b.y } : { x: 300 + Math.random() * 1000, y: 520 };
+    }
+    const dx = target.x - b.x;
+    const dy = target.y - b.y;
+    const len = Math.hypot(dx, dy) || 1;
+    b.dx = dx / len;
+    b.dy = dy / len;
+    b.face = Math.atan2(dy, dx);
+  }
+
+  // ---------- helpers ----------
+
+  private ownerOf(plot: number): Player | undefined {
+    for (const p of this.players.values()) if (p.plot === plot && !p.bot) return p;
+    return undefined;
+  }
+
+  private nearestTile(p: Player, plot: number): number {
+    if (plot < 0) return -1;
+    let best = -1;
+    let bestD = ACT_RANGE;
+    for (let t = 0; t < PLOT_COLS * PLOT_ROWS; t++) {
+      const c = tileCenter(plot, t);
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
+  }
+
+  private itemFrom(crop: Crop, grower: string): Item {
+    const type = CROPS[crop.type];
+    return {
+      crop: crop.type,
+      value: Math.round(type.value * (crop.mut ? MUTATION_MULT : 1) * crop.bonus),
+      mut: crop.mut,
+      grower,
+    };
+  }
+
+  private sendState(): void {
+    const players: PlayerView[] = [...this.players.values()].map((p) => ({
+      id: p.id, name: p.name, color: p.color, x: Math.round(p.x), y: Math.round(p.y),
+      face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
+      moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught, plot: p.plot,
+      bot: p.bot,
+    }));
+    const crops: CropView[] = [];
+    for (const [key, crop] of this.crops) {
+      const [plot, tile] = key.split(":").map(Number);
+      const progress = Math.floor((crop.growth / CROPS[crop.type].grow) * 100);
+      // a mutation only shows once the crop is ripe
+      crops.push([plot, tile, crop.type, progress, crop.mut && progress >= 100 ? 1 : 0]);
+    }
+    const base = {
+      t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
+      night: this.night, players, crops, props: this.props,
+    };
+    for (const p of this.players.values()) {
+      if (!p.socket) continue;
+      send(p.socket, { ...base, me: { coins: p.coins, inv: p.inv, seed: p.seed } });
+    }
+  }
+
+  private broadcast(msg: ServerMsg): void {
+    const text = JSON.stringify(msg);
+    for (const p of this.players.values()) p.socket?.send(text);
+  }
+
+  private tell(p: Player, text: string, big = false): void {
+    if (p.socket) send(p.socket, { t: "event", text, big });
+  }
+}
+
+function send(socket: Socket, msg: ServerMsg): void {
+  socket.send(JSON.stringify(msg));
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function cleanText(s: string, max: number): string {
+  return s.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max);
+}

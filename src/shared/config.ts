@@ -1,0 +1,123 @@
+// Shared game constants: used by both the server (rules) and the client (drawing).
+
+export const TILE = 40;
+export const WORLD_W = 1600;
+export const WORLD_H = 1040;
+
+/** Left strip of the map where raiders start and bring stolen crops. */
+export const FOREST_W = 120;
+
+export const MAX_PLAYERS = 8;
+export const PLOT_COLS = 5;
+export const PLOT_ROWS = 3;
+
+export const PLAYER_SPEED = 190; // px per second
+export const DISGUISED_SPEED = 90;
+export const PLAYER_RADIUS = 14;
+
+export const ACT_RANGE = 34; // how close you must be to a crop tile to use it
+export const STATION_RANGE = 70; // market / shop
+export const CATCH_RANGE = 50;
+export const LANTERN_RANGE = 190;
+export const LANTERN_HALF_ANGLE = 0.55; // radians
+export const MAX_CARRY = 3;
+export const MAX_BALES = 3;
+export const BALE_COST = 25;
+export const START_COINS = 30;
+export const CATCH_BOUNTY = 40;
+export const MUTATION_CHANCE = 0.08;
+export const MUTATION_MULT = 8;
+export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more
+export const STEAL_CAP_SHARE = 0.2; // raiders may take at most 20% of a farm's ripe crops per night
+
+/** Phase lengths in seconds. FAST mode divides them for quick playtests. */
+export const PHASE_SECONDS = { day: 300, night: 180, dawn: 8 } as const;
+export const FAST_DIVISOR = 6;
+
+export interface CropType {
+  id: string;
+  name: string;
+  cost: number;
+  grow: number; // seconds to ripen (normal speed)
+  value: number;
+  color: string;
+}
+
+export const CROPS: CropType[] = [
+  { id: "carrot", name: "Carrot", cost: 5, grow: 45, value: 12, color: "#f2902c" },
+  { id: "potato", name: "Potato", cost: 10, grow: 80, value: 26, color: "#c9a36b" },
+  { id: "corn", name: "Corn", cost: 15, grow: 110, value: 42, color: "#f5d33f" },
+  { id: "pumpkin", name: "Pumpkin", cost: 25, grow: 160, value: 75, color: "#e8641d" },
+  { id: "moonmelon", name: "Moonmelon", cost: 45, grow: 260, value: 160, color: "#8fd3ff" },
+];
+
+export const PLAYER_COLORS = [
+  "#e6544f", "#4f8de6", "#58c26b", "#e6c84f", "#b36be6", "#4fd6d0", "#e68a4f", "#e66bb3",
+];
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+/** Eight farm plots: two rows of four, above and below the village square. */
+export function plotRect(i: number): Rect {
+  const col = i % 4;
+  const row = i < 4 ? 0 : 1;
+  return {
+    x: 280 + col * 320,
+    y: row === 0 ? 110 : 790,
+    w: PLOT_COLS * TILE,
+    h: PLOT_ROWS * TILE,
+  };
+}
+
+export function tileCenter(plot: number, tile: number): { x: number; y: number } {
+  const r = plotRect(plot);
+  const cx = tile % PLOT_COLS;
+  const cy = Math.floor(tile / PLOT_COLS);
+  return { x: r.x + cx * TILE + TILE / 2, y: r.y + cy * TILE + TILE / 2 };
+}
+
+export const MARKET = { x: 620, y: 520 };
+export const SHOP = { x: 980, y: 520 };
+
+export type PropKind = "bale" | "barrel" | "pumpkin";
+export const PROP_KINDS: PropKind[] = ["bale", "barrel", "pumpkin"];
+
+/** Fixed decoration props: also the shapes raiders can disguise as. */
+export function staticProps(): { x: number; y: number; kind: PropKind }[] {
+  const out: { x: number; y: number; kind: PropKind }[] = [];
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  for (let i = 0; i < 46; i++) {
+    const x = FOREST_W + 40 + rnd() * (WORLD_W - FOREST_W - 80);
+    const y = 40 + rnd() * (WORLD_H - 80);
+    // keep props off plots and stations
+    let blocked = false;
+    for (let p = 0; p < MAX_PLAYERS; p++) {
+      const r = plotRect(p);
+      if (x > r.x - 40 && x < r.x + r.w + 40 && y > r.y - 50 && y < r.y + r.h + 40) blocked = true;
+    }
+    if (Math.hypot(x - MARKET.x, y - MARKET.y) < 90 || Math.hypot(x - SHOP.x, y - SHOP.y) < 90) blocked = true;
+    if (blocked) continue;
+    out.push({ x: Math.round(x), y: Math.round(y), kind: PROP_KINDS[Math.floor(rnd() * 3)] });
+  }
+  return out;
+}
+
+/** True if `target` stands inside `farmer`'s lantern cone. The server and the client use the same rule. */
+export function inLantern(
+  farmer: { x: number; y: number; face: number },
+  target: { x: number; y: number },
+): boolean {
+  const dx = target.x - farmer.x;
+  const dy = target.y - farmer.y;
+  const d = Math.hypot(dx, dy);
+  if (d > LANTERN_RANGE) return false;
+  if (d < 26) return true;
+  let diff = Math.atan2(dy, dx) - farmer.face;
+  while (diff > Math.PI) diff -= 2 * Math.PI;
+  while (diff < -Math.PI) diff += 2 * Math.PI;
+  return Math.abs(diff) <= LANTERN_HALF_ANGLE;
+}

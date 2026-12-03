@@ -1,0 +1,659 @@
+// Nightfield browser client: joins a village, sends inputs, draws the server's state.
+
+import {
+  ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
+  PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
+  type PropKind,
+} from "../shared/config.js";
+import type { ClientMsg, PlayerView, ServerMsg } from "../shared/types.js";
+
+type State = Extract<ServerMsg, { t: "state" }>;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("game");
+const ctx = canvas.getContext("2d")!;
+const dark = document.createElement("canvas");
+const dctx = dark.getContext("2d")!;
+
+let ws: WebSocket | null = null;
+let myId = "";
+let state: State | null = null;
+const smooth = new Map<string, { x: number; y: number }>();
+const keys = new Set<string>();
+let tapTarget: { x: number; y: number } | null = null;
+let lastSent = { dx: 0, dy: 0 };
+let cam = { x: WORLD_W / 2, y: WORLD_H / 2, scale: 1 };
+let dpr = 1;
+
+// ---------- join screen ----------
+
+const params = new URLSearchParams(location.search);
+const roomInput = $<HTMLInputElement>("room");
+const nameInput = $<HTMLInputElement>("name");
+roomInput.value = (params.get("room") ?? randomCode()).toUpperCase();
+nameInput.value = loadName();
+$("play").addEventListener("click", start);
+nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") start(); });
+
+function randomCode(): string {
+  const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from({ length: 4 }, () => a[Math.floor(Math.random() * a.length)]).join("");
+}
+function loadName(): string {
+  try { return localStorage.getItem("nf-name") ?? ""; } catch { return ""; }
+}
+function saveName(n: string): void {
+  try { localStorage.setItem("nf-name", n); } catch { /* private mode */ }
+}
+
+function start(): void {
+  const name = nameInput.value.trim() || "Farmer";
+  const room = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || randomCode();
+  saveName(name);
+  history.replaceState(null, "", `?room=${room}`);
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?room=${room}`);
+  ws.onopen = () => send({ t: "join", name });
+  ws.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as ServerMsg);
+  ws.onclose = () => {
+    if (myId) toast("Disconnected. Refresh the page to rejoin.", true);
+  };
+}
+
+function send(msg: ClientMsg): void {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function onMessage(msg: ServerMsg): void {
+  switch (msg.t) {
+    case "welcome":
+      myId = msg.id;
+      $("join").hidden = true;
+      $("hud").hidden = false;
+      buildSeedButtons();
+      toast(`Joined village ${msg.room}. Invite friends with the link!`);
+      break;
+    case "reject":
+      $("error").textContent = msg.reason;
+      break;
+    case "state":
+      state = msg;
+      updateHud();
+      break;
+    case "chat":
+      addChat(msg.from, msg.color, msg.text);
+      break;
+    case "event":
+      toast(msg.text, msg.big);
+      break;
+  }
+}
+
+// ---------- HUD ----------
+
+function buildSeedButtons(): void {
+  const box = $("seeds");
+  box.innerHTML = "";
+  CROPS.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.innerHTML = `<span class="dot" style="background:${c.color}"></span>${i + 1} ${c.name} · ${c.cost}c`;
+    b.addEventListener("click", () => send({ t: "seed", i }));
+    box.appendChild(b);
+  });
+}
+
+function updateHud(): void {
+  if (!state) return;
+  const me = state.players.find((p) => p.id === myId);
+  const phase = $("phase");
+  phase.className = state.phase;
+  phase.textContent = state.phase === "day" ? `Day ${state.night + 1}` : state.phase === "night" ? `Night ${state.night}` : "Dawn";
+  const m = Math.floor(state.timeLeft / 60);
+  const s = String(state.timeLeft % 60).padStart(2, "0");
+  $("timer").textContent = `${m}:${s}`;
+  $("coins").textContent = `${state.me.coins} coins`;
+  const role = $("role");
+  if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3`;
+  else if (me?.role === "farmer") role.textContent = "Farmer · light up raiders, then catch them";
+  else role.textContent = "";
+  $("seeds").querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === state!.me.seed));
+  $("seeds").style.display = state.phase === "day" ? "flex" : "none";
+  const inv = state.me.inv;
+  if (inv.length === 0) $("inv").textContent = "";
+  else {
+    const total = inv.reduce((a, it) => a + it.value, 0);
+    const golden = inv.filter((it) => it.mut).length;
+    $("inv").textContent = `Basket: ${inv.length} crops, worth ${total}c${golden ? ` (${golden} golden)` : ""}. Sell at the market.`;
+  }
+  $("btn-disguise").style.display = me?.role === "raider" ? "" : "none";
+  $("btn-bale").style.display = state.phase === "day" ? "" : "none";
+}
+
+let bannerTimer = 0;
+function toast(text: string, big = false): void {
+  if (big) {
+    const b = $("banner");
+    b.textContent = text;
+    b.classList.add("show");
+    clearTimeout(bannerTimer);
+    bannerTimer = window.setTimeout(() => b.classList.remove("show"), 3500);
+    return;
+  }
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = text;
+  const box = $("toasts");
+  box.appendChild(t);
+  while (box.children.length > 4) box.firstChild?.remove();
+  setTimeout(() => t.remove(), 4000);
+}
+
+function addChat(from: string, color: string, text: string): void {
+  const line = document.createElement("div");
+  const who = document.createElement("b");
+  who.style.color = color;
+  who.textContent = `${from}: `;
+  line.append(who, document.createTextNode(text));
+  const log = $("chatlog");
+  log.appendChild(line);
+  while (log.children.length > 6) log.firstChild?.remove();
+}
+
+$("share").addEventListener("click", async () => {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Invite link copied!");
+  } catch {
+    toast(url);
+  }
+});
+
+// ---------- input ----------
+
+const chat = $<HTMLInputElement>("chat");
+window.addEventListener("keydown", (e) => {
+  if (!myId) return;
+  if (document.activeElement === chat) {
+    if (e.key === "Enter") {
+      if (chat.value.trim()) send({ t: "chat", text: chat.value });
+      chat.value = "";
+      chat.hidden = true;
+      chat.blur();
+    } else if (e.key === "Escape") {
+      chat.hidden = true;
+      chat.blur();
+    }
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === "enter") {
+    chat.hidden = false;
+    chat.focus();
+    e.preventDefault();
+    return;
+  }
+  if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+    keys.add(k);
+    tapTarget = null;
+    e.preventDefault();
+  }
+  if (e.repeat) return;
+  if (k === "e" || k === " ") send({ t: "act" });
+  if (k === "q") send({ t: "disguise" });
+  if (k === "b") send({ t: "bale" });
+  if (k >= "1" && k <= "5") send({ t: "seed", i: Number(k) - 1 });
+});
+window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener("blur", () => keys.clear());
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (!myId) return;
+  tapTarget = screenToWorld(e.clientX, e.clientY);
+});
+$("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "act" }); });
+$("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise" }); });
+$("btn-bale").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "bale" }); });
+
+function screenToWorld(sx: number, sy: number): { x: number; y: number } {
+  return {
+    x: cam.x + (sx - innerWidth / 2) / cam.scale,
+    y: cam.y + (sy - innerHeight / 2) / cam.scale,
+  };
+}
+
+function pollInput(): void {
+  let dx = 0;
+  let dy = 0;
+  if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
+  if (keys.has("d") || keys.has("arrowright")) dx += 1;
+  if (keys.has("w") || keys.has("arrowup")) dy -= 1;
+  if (keys.has("s") || keys.has("arrowdown")) dy += 1;
+  const me = state?.players.find((p) => p.id === myId);
+  if (dx === 0 && dy === 0 && tapTarget && me) {
+    const tx = tapTarget.x - me.x;
+    const ty = tapTarget.y - me.y;
+    const d = Math.hypot(tx, ty);
+    if (d < 10) tapTarget = null;
+    else { dx = tx / d; dy = ty / d; }
+  }
+  dx = Math.round(dx * 100) / 100;
+  dy = Math.round(dy * 100) / 100;
+  if (dx !== lastSent.dx || dy !== lastSent.dy) {
+    lastSent = { dx, dy };
+    send({ t: "input", dx, dy });
+  }
+}
+
+// ---------- drawing ----------
+
+function resize(): void {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(innerWidth * dpr);
+  canvas.height = Math.floor(innerHeight * dpr);
+  dark.width = canvas.width;
+  dark.height = canvas.height;
+}
+window.addEventListener("resize", resize);
+resize();
+
+function frame(time: number): void {
+  pollInput();
+  draw(time / 1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function draw(t: number): void {
+  const W = innerWidth;
+  const H = innerHeight;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#1d2b1a";
+  ctx.fillRect(0, 0, W, H);
+
+  const me = state?.players.find((p) => p.id === myId);
+  const target = me ? lerpPos(me) : { x: WORLD_W / 2, y: WORLD_H / 2 };
+  cam.scale = clamp(Math.min(W, H) / 560, 0.62, 1.5);
+  const halfW = W / 2 / cam.scale;
+  const halfH = H / 2 / cam.scale;
+  cam.x = WORLD_W > halfW * 2 ? clamp(target.x, halfW, WORLD_W - halfW) : WORLD_W / 2;
+  cam.y = WORLD_H > halfH * 2 ? clamp(target.y, halfH, WORLD_H - halfH) : WORLD_H / 2;
+
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(cam.scale, cam.scale);
+  ctx.translate(-cam.x, -cam.y);
+  drawWorld(t);
+  ctx.restore();
+
+  if (state?.phase === "night" && me) drawDarkness(me, t);
+  else if (state?.phase === "dawn") {
+    ctx.fillStyle = "rgba(255, 150, 90, 0.18)";
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (state && me) drawLabels(me);
+}
+
+function lerpPos(p: PlayerView): { x: number; y: number } {
+  const s = smooth.get(p.id);
+  if (!s) {
+    const n = { x: p.x, y: p.y };
+    smooth.set(p.id, n);
+    return n;
+  }
+  s.x += (p.x - s.x) * 0.25;
+  s.y += (p.y - s.y) * 0.25;
+  if (Math.hypot(p.x - s.x, p.y - s.y) > 200) { s.x = p.x; s.y = p.y; }
+  return s;
+}
+
+function drawWorld(t: number): void {
+  // grass
+  ctx.fillStyle = "#5c9a4a";
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  ctx.fillStyle = "#67a653";
+  for (let x = 0; x < WORLD_W; x += TILE) {
+    for (let y = 0; y < WORLD_H; y += TILE) if (((x + y) / TILE) % 2 === 0) ctx.fillRect(x, y, TILE, TILE);
+  }
+  // village path
+  ctx.fillStyle = "#c8b07a";
+  ctx.fillRect(FOREST_W, 470, WORLD_W - FOREST_W, 100);
+  // forest strip
+  ctx.fillStyle = "#24461f";
+  ctx.fillRect(0, 0, FOREST_W, WORLD_H);
+  for (let y = 20; y < WORLD_H; y += 46) {
+    for (let x = 18; x < FOREST_W; x += 44) {
+      ctx.fillStyle = "#1a3517";
+      circle(x + ((y / 46) % 2) * 12, y, 22);
+      ctx.fillStyle = "#2f5d27";
+      circle(x + ((y / 46) % 2) * 12 - 4, y - 5, 15);
+    }
+  }
+  if (!state) return;
+
+  // plots
+  const owners = new Map<number, PlayerView>();
+  for (const p of state.players) if (p.plot >= 0) owners.set(p.plot, p);
+  for (let i = 0; i < 8; i++) {
+    const r = plotRect(i);
+    const owner = owners.get(i);
+    ctx.fillStyle = owner ? "#7a5232" : "rgba(122, 82, 50, 0.35)";
+    roundRect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 8);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.18)";
+    ctx.lineWidth = 1;
+    for (let cx = 0; cx < PLOT_COLS; cx++) {
+      for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.strokeRect(r.x + cx * TILE + 3, r.y + cy * TILE + 3, TILE - 6, TILE - 6);
+    }
+    if (owner) {
+      ctx.fillStyle = owner.color;
+      roundRect(r.x + r.w / 2 - 50, r.y - 26, 100, 18, 5);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(owner.name.slice(0, 14), r.x + r.w / 2, r.y - 13);
+    }
+  }
+
+  // crops
+  for (const [plot, tile, type, progress, mut] of state.crops) {
+    const c = tileCenter(plot, tile);
+    const crop = CROPS[type];
+    const ripe = progress >= 100;
+    if (!ripe) {
+      ctx.fillStyle = "#3f8a2f";
+      const size = 4 + (progress / 100) * 8;
+      circle(c.x, c.y + 4, size);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(c.x - 14, c.y + 13, 28, 4);
+      ctx.fillStyle = "#9be07a";
+      ctx.fillRect(c.x - 14, c.y + 13, 28 * (progress / 100), 4);
+    } else {
+      ctx.fillStyle = "#3f8a2f";
+      circle(c.x - 6, c.y - 4, 6);
+      circle(c.x + 6, c.y - 4, 6);
+      ctx.fillStyle = mut ? "#ffd700" : crop.color;
+      circle(c.x, c.y + 3, 11);
+      if (mut) {
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + 0.5 * Math.sin(t * 6)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y + 3, 14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // stations
+  station(MARKET.x, MARKET.y, "#d9534f", "MARKET", "sell crops");
+  station(SHOP.x, SHOP.y, "#4f7bd9", "SHOP", `hay bale ${25}c`);
+
+  // props
+  for (const pr of state.props) drawProp(pr.x, pr.y, pr.kind, 0, null);
+
+  // players
+  const me = state.players.find((p) => p.id === myId);
+  for (const p of state.players) drawPlayer(p, me, t);
+}
+
+function station(x: number, y: number, color: string, title: string, sub: string): void {
+  ctx.fillStyle = "#6b4a2b";
+  ctx.fillRect(x - 46, y - 10, 92, 36);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - 54, y - 6);
+  ctx.lineTo(x - 40, y - 34);
+  ctx.lineTo(x + 40, y - 34);
+  ctx.lineTo(x + 54, y - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.font = "bold 13px system-ui";
+  ctx.fillText(title, x, y - 15);
+  ctx.font = "11px system-ui";
+  ctx.fillText(sub, x, y + 12);
+}
+
+function drawProp(x: number, y: number, kind: PropKind, wobble: number, outline: string | null): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(wobble);
+  if (kind === "bale") {
+    ctx.fillStyle = "#e3c25a";
+    roundRect(-17, -12, 34, 24, 4);
+    ctx.fill();
+    ctx.strokeStyle = "#b8932e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, -12); ctx.lineTo(-6, 12);
+    ctx.moveTo(6, -12); ctx.lineTo(6, 12);
+    ctx.stroke();
+  } else if (kind === "barrel") {
+    ctx.fillStyle = "#8a5a2b";
+    roundRect(-12, -15, 24, 30, 6);
+    ctx.fill();
+    ctx.strokeStyle = "#4a3018";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, -6); ctx.lineTo(12, -6);
+    ctx.moveTo(-12, 6); ctx.lineTo(12, 6);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = "#e8761d";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 15, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#3f7a2a";
+    ctx.fillRect(-2, -14, 4, 6);
+  }
+  if (outline) {
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void {
+  const pos = lerpPos(p);
+  const isMe = p.id === myId;
+  const ally = me?.role === "raider" && p.role === "raider";
+  if (p.disguise && !p.caught) {
+    const wobble = p.moving ? Math.sin(t * 18) * 0.18 : 0;
+    let outline: string | null = null;
+    if (isMe || ally) outline = "rgba(255,255,255,0.7)";
+    else if (me?.role === "farmer" && inLantern(me, p)) outline = "#ff4d4d";
+    drawProp(pos.x, pos.y, p.disguise, wobble, outline);
+    return;
+  }
+  // body
+  ctx.globalAlpha = p.caught ? 0.4 : 1;
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(pos.x, pos.y + 13, 12, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = p.color;
+  circle(pos.x, pos.y, 14);
+  ctx.fillStyle = "#ffe0bd";
+  circle(pos.x, pos.y - 4, 7);
+  // facing marker
+  ctx.fillStyle = "#222";
+  circle(pos.x + Math.cos(p.face) * 4, pos.y - 4 + Math.sin(p.face) * 3, 2);
+  if (p.role === "raider") {
+    ctx.fillStyle = "#222";
+    ctx.fillRect(pos.x - 7, pos.y - 7, 14, 3); // bandit mask
+  }
+  if (p.role === "farmer") {
+    // straw hat
+    ctx.fillStyle = "#e8cf72";
+    ctx.beginPath();
+    ctx.ellipse(pos.x, pos.y - 10, 11, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (p.carrying > 0) {
+    ctx.fillStyle = "#ffd76a";
+    for (let i = 0; i < p.carrying; i++) circle(pos.x - 8 + i * 8, pos.y - 22, 4);
+  }
+  ctx.globalAlpha = 1;
+  if (isMe) {
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+/** Night: everything is dark except your own light, farmers' lanterns, and glowing things. */
+function drawDarkness(me: PlayerView, t: number): void {
+  if (!state) return;
+  const W = dark.width;
+  const H = dark.height;
+  dctx.setTransform(1, 0, 0, 1, 0, 0);
+  dctx.globalCompositeOperation = "source-over";
+  dctx.clearRect(0, 0, W, H);
+  dctx.fillStyle = "rgba(6, 10, 32, 0.88)";
+  dctx.fillRect(0, 0, W, H);
+  dctx.globalCompositeOperation = "destination-out";
+  const k = cam.scale * dpr;
+  const toS = (x: number, y: number) => ({ x: (x - cam.x) * k + W / 2, y: (y - cam.y) * k + H / 2 });
+  const hole = (x: number, y: number, r: number, a = 1) => {
+    const s = toS(x, y);
+    const g = dctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * k);
+    g.addColorStop(0, `rgba(0,0,0,${a})`);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    dctx.fillStyle = g;
+    dctx.beginPath();
+    dctx.arc(s.x, s.y, r * k, 0, Math.PI * 2);
+    dctx.fill();
+  };
+  const cone = (p: PlayerView, a: number) => {
+    const pos = smooth.get(p.id) ?? p;
+    const s = toS(pos.x, pos.y);
+    const g = dctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, LANTERN_RANGE * k);
+    g.addColorStop(0, `rgba(0,0,0,${a})`);
+    g.addColorStop(0.75, `rgba(0,0,0,${a * 0.8})`);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    dctx.fillStyle = g;
+    dctx.beginPath();
+    dctx.moveTo(s.x, s.y);
+    dctx.arc(s.x, s.y, LANTERN_RANGE * k, p.face - LANTERN_HALF_ANGLE, p.face + LANTERN_HALF_ANGLE);
+    dctx.closePath();
+    dctx.fill();
+  };
+
+  const mePos = smooth.get(me.id) ?? me;
+  hole(mePos.x, mePos.y, me.role === "raider" ? 110 : 80, 0.95);
+  for (const p of state.players) {
+    if (p.role === "farmer" && !p.caught) cone(p, p.id === myId ? 1 : 0.55);
+    if (p.carrying > 0 && !p.caught) hole((smooth.get(p.id) ?? p).x, (smooth.get(p.id) ?? p).y, 34, 0.8);
+  }
+  // ripe golden crops glow, which is why raiders want them
+  for (const [plot, tile, , progress, mut] of state.crops) {
+    if (progress >= 100) {
+      const c = tileCenter(plot, tile);
+      hole(c.x, c.y, mut ? 38 + Math.sin(t * 4) * 4 : 18, mut ? 0.9 : 0.5);
+    }
+  }
+  hole(MARKET.x, MARKET.y - 30, 60, 0.6);
+  hole(SHOP.x, SHOP.y - 30, 60, 0.6);
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(dark, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/** Names and context hints, drawn above the darkness. */
+function drawLabels(me: PlayerView): void {
+  if (!state) return;
+  ctx.save();
+  ctx.translate(innerWidth / 2, innerHeight / 2);
+  ctx.scale(cam.scale, cam.scale);
+  ctx.translate(-cam.x, -cam.y);
+  ctx.textAlign = "center";
+  ctx.font = "bold 12px system-ui";
+  const night = state.phase === "night";
+  for (const p of state.players) {
+    const pos = smooth.get(p.id) ?? p;
+    const isMe = p.id === myId;
+    const ally = me.role === p.role && p.role !== "none";
+    if (p.disguise && !isMe && !(me.role === "raider" && p.role === "raider")) continue;
+    if (night && !isMe && !ally && Math.hypot(pos.x - me.x, pos.y - me.y) > 120) continue;
+    const label = p.caught ? `${p.name} (caught)` : p.name;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    const w = ctx.measureText(label).width + 10;
+    roundRect(pos.x - w / 2, pos.y + 18, w, 16, 5);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, pos.x, pos.y + 30);
+  }
+  const hint = contextHint(me);
+  const mp = smooth.get(me.id) ?? me;
+  if (hint) {
+    ctx.font = "bold 13px system-ui";
+    const w = ctx.measureText(hint).width + 16;
+    ctx.fillStyle = "rgba(244, 211, 94, 0.95)";
+    roundRect(mp.x - w / 2, mp.y - 50, w, 20, 6);
+    ctx.fill();
+    ctx.fillStyle = "#2a2116";
+    ctx.fillText(hint, mp.x, mp.y - 35);
+  }
+  ctx.restore();
+}
+
+function contextHint(me: PlayerView): string {
+  if (!state) return "";
+  const touch = matchMedia("(hover: none)").matches;
+  const act = touch ? "Act" : "E";
+  if (state.phase === "day") {
+    if (Math.hypot(me.x - MARKET.x, me.y - MARKET.y) < STATION_RANGE) return state.me.inv.length ? `${act}: sell basket` : "";
+    if (Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE) return `${act}: buy a hay bale`;
+    if (me.plot >= 0) {
+      for (let tIdx = 0; tIdx < PLOT_COLS * PLOT_ROWS; tIdx++) {
+        const c = tileCenter(me.plot, tIdx);
+        if (Math.hypot(c.x - me.x, c.y - me.y) < ACT_RANGE) {
+          const crop = state.crops.find(([pl, ti]) => pl === me.plot && ti === tIdx);
+          if (!crop) return `${act}: plant ${CROPS[state.me.seed].name}`;
+          return crop[3] >= 100 ? `${act}: harvest` : "";
+        }
+      }
+    }
+    return "";
+  }
+  if (state.phase === "night" && !me.caught) {
+    if (me.role === "raider") {
+      if (me.carrying > 0 && me.x < FOREST_W + 200) return "Run into the forest!";
+      const near = state.crops.some(([pl, ti, , pr]) => {
+        if (pr < 100 || pl === me.plot) return false;
+        const c = tileCenter(pl, ti);
+        return Math.hypot(c.x - me.x, c.y - me.y) < ACT_RANGE;
+      });
+      if (near) return `${act}: steal`;
+    }
+    if (me.role === "farmer") {
+      const target = state.players.some((o) => o.role === "raider" && !o.caught &&
+        Math.hypot(o.x - me.x, o.y - me.y) < CATCH_RANGE && (!o.disguise || inLantern(me, o)));
+      if (target) return `${act}: CATCH!`;
+    }
+  }
+  return "";
+}
+
+// ---------- small helpers ----------
+
+function circle(x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+function roundRect(x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}

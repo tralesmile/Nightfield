@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Nightfield</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="join" class="panel">
+    <h1>Nightfield</h1>
+    <p class="tag">Farm by day. Raid by night.</p>
+    <label>Your name <input id="name" maxlength="16" autocomplete="off" /></label>
+    <label>Village code <input id="room" maxlength="8" autocomplete="off" /></label>
+    <button id="play">Play</button>
+    <p class="hint">Share the link with friends to play in the same village.</p>
+    <p id="error" class="error"></p>
+  </div>
+
+  <div id="hud" hidden>
+    <div id="top">
+      <span id="phase"></span>
+      <span id="timer"></span>
+      <span id="coins"></span>
+      <button id="share" title="Copy invite link">Invite</button>
+    </div>
+    <div id="role"></div>
+    <div id="seeds"></div>
+    <div id="inv"></div>
+    <div id="toasts"></div>
+    <div id="banner"></div>
+    <div id="chatlog"></div>
+    <input id="chat" maxlength="120" placeholder="Press Enter to chat" hidden />
+    <div id="help">WASD / arrows or tap to move · E act · Q disguise · B hay bale · 1-5 seeds · Enter chat</div>
+    <div id="buttons">
+      <button id="btn-bale">Bale</button>
+      <button id="btn-disguise">Disguise</button>
+      <button id="btn-act" class="big">Act</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/client/main.js"></script>
+</body>
+</html>
