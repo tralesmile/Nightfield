@@ -1,0 +1,42 @@
+# Nightfield roadmap
+
+The hourly build task works through this list from the top. Each run completes as many items as it can, tests them, ticks them here, and pushes to `dev` then `main`.
+
+Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-test.mjs` passing (extend it for new rules), look at the game in a browser screenshot after visual changes, and keep the server authoritative (clients only send inputs).
+
+## Milestone 2: make it fun
+
+- [ ] Villager NPCs: 10 to 14 sleepwalking villagers at night (wandering along the path and between plots) that raiders can blend in with; raiders get an "act like a villager" disguise option
+- [ ] Traps bought at the shop by day: bear trap (stops a raider 3 seconds), noise chime (pings the plot owner's screen when a raider passes)
+- [ ] Guard dog item: barks (on-screen ripple + sound) when a raider comes within range of your plot
+- [ ] Crop mutations: add Frozen (x3) and Glowing (x5) alongside Golden, with a collection book panel listing every crop and mutation found
+- [ ] Seed shop restock: shop offers a random 3 of the 5 seeds, restocking every 5 minutes (scaled in FAST mode), rarer seeds appear less often
+- [ ] Sound effects with the Web Audio API (no files needed): plant, harvest, sell, steal, catch, bark, dawn jingle; a mute button
+- [ ] Balance pass: tune crop values, steal cap and lantern size from the smoke test and bot games; write the numbers in README
+
+## Milestone 3: persistence
+
+- [ ] Player accounts without passwords: a random secret token stored in localStorage, sent on join, so the same player gets the same farm back
+- [ ] Save farms, coins, basket, collection book and level to a JSON file store on the server (data/ folder, gitignored), loaded on join and saved every minute and on leave
+- [ ] Offline growth: crops keep growing while the player is away, capped at 8 hours
+- [ ] Farmer level and XP (harvest, sell, steal, catch); levels unlock seeds and disguises
+- [ ] Anti-griefing: players under level 5 cannot be raided; reconnecting within 60 seconds keeps your place in the night
+
+## Milestone 4: look and launch
+
+- [ ] Pixel-art style: draw every sprite (players, crops, props, stations, trees, villagers) as small pixel-art images generated in code onto offscreen canvases, with walk animation frames
+- [ ] Day/night transitions: dusk and dawn colour fades, fireflies at night, simple weather (rain doubles growth)
+- [ ] Home screen: create village, join by code, list public villages with player counts
+- [ ] Public servers: rooms named PUBLIC-1, PUBLIC-2... auto-fill up to 8 players
+- [ ] Cosmetics shop (hats, outfit colours, plot fences) bought with coins; nothing that wins a night
+- [ ] Deployment files: Dockerfile, render.yaml or fly.toml, and a README section on hosting it online for free or cheap
+- [ ] Discord Activity build notes and an embedded-app entry page (no secrets committed)
+
+## Milestone 5: platforms and modes
+
+- [ ] Mobile polish: virtual joystick, larger buttons, portrait and landscape layouts, PWA manifest and icons so it installs to the home screen
+- [ ] Capacitor config for Android and iOS (config files and README steps; no store accounts needed)
+- [ ] Electron wrapper for a Steam/desktop build (main.js, README steps)
+- [ ] Haunted Harvest night mode: one secret ghost sabotages crops, the village votes at dawn
+- [ ] Pet Chase night mode: raiders hide as farm animals among real animals in pens
+- [ ] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why
