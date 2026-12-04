@@ -56,12 +56,30 @@ node scripts/gear-test.mjs
 - Ripe crops left in the field overnight gain a **moonlight bonus** (x1.5) if nobody steals them: the risk-and-reward of the night.
 - Raiders carry up to 3 crops and must run back to the forest on the left. Grabbing a crop breaks your disguise; moving while disguised makes you wobble.
 - At night 12 **sleepwalking villagers** wander the path and the gaps between plots. Raiders can disguise as a villager (V) to shuffle around at villager speed without wobbling. A farmer who grabs a real villager loses 2.5 seconds apologising.
-- Farmers can only catch a disguised raider who is inside their lantern cone. A catch returns the stolen crops and pays a 40-coin bounty.
-- A farm can lose at most 20% of its ripe crops per night (at least 1).
+- Farmers can only catch a disguised raider who is inside their lantern cone. A catch returns the stolen crops and pays a 50-coin bounty.
+- A farm can lose at most 25% of its ripe crops per night (at least 1).
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - Dawn shows the best steal and the best catch.
 - Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
+
+## Balance
+
+Numbers from the balance pass (`node scripts/balance.mjs` prints this table from the config; `scripts/bot-night.mjs` plays one night of a guarding farmer against the bots). Normal speed: 5 min day, 3 min night, 8 s dawn.
+
+| Crop | Seed cost | Grows in | Sells for | Profit / min / tile | With mutations (avg x1.51) | In the shop |
+| --- | --- | --- | --- | --- | --- | --- |
+| Carrot | 5 | 45 s | 12 | 9.3 | 17.5 | always |
+| Potato | 10 | 80 s | 26 | 12.0 | 21.9 | 75% of restocks |
+| Corn | 15 | 110 s | 42 | 14.7 | 26.4 | 67% |
+| Pumpkin | 25 | 160 s | 75 | 18.8 | 33.1 | 38% |
+| Moonmelon | 45 | 330 s | 170 | 22.7 | 38.5 | 20% |
+
+- Moonmelon was slowed from 260 s to 330 s (value 160 to 170): it out-earned pumpkins 2 to 1 per cycle. Now it is the "plant at dusk, harvest at dawn with the moonlight bonus" crop.
+- Night: steal cap raised from 20% to 25% and the catch bounty from 40 to 50, because traps, chimes and dogs now help farmers.
+- Lantern: 190 px reach, 63° cone (unchanged). Raiders carry 3 crops; disguised speed 90, villager speed 60, normal 190.
+- Gear: hay bale 25, chime 30, bear trap 40, guard dog 120 (about one day of carrots on a full plot).
+- Bot games: bots now pick crops far from farmers, freeze as props when a farmer is close, and run when lit or carrying loot. Against a guard that never leaves its plot they steal 0 to 2 of 15 crops and usually get caught; they are filler for small villages, not a challenge for a watchful farmer.
 
 ## Code layout
 
@@ -70,7 +88,7 @@ src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects)
 public/       index.html, style.css (compiled JS goes to public/js)
-scripts/      smoke-test.mjs, gear-test.mjs, lib.mjs (simulated players)
+scripts/      smoke-test.mjs, gear-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.

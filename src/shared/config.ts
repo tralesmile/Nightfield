@@ -24,7 +24,7 @@ export const MAX_CARRY = 3;
 export const MAX_BALES = 3;
 export const BALE_COST = 25;
 export const START_COINS = 30;
-export const CATCH_BOUNTY = 40;
+export const CATCH_BOUNTY = 50;
 /** Crop mutations: rolled when planted, shown once ripe. Index 0 is a plain crop. */
 export interface Mutation { id: string; name: string; mult: number; chance: number; color: string }
 export const MUTATIONS: Mutation[] = [
@@ -47,7 +47,7 @@ export function rollMutation(r = Math.random()): number {
 /** Collection book key for a crop and mutation. */
 export const bookKey = (crop: number, mut: number) => `${crop}:${mut}`;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more
-export const STEAL_CAP_SHARE = 0.2; // raiders may take at most 20% of a farm's ripe crops per night
+export const STEAL_CAP_SHARE = 0.25; // raiders may take at most 25% of a farm's ripe crops per night
 
 /** Phase lengths in seconds. FAST mode divides them for quick playtests. */
 export const PHASE_SECONDS = { day: 300, night: 180, dawn: 8 } as const;
@@ -67,7 +67,7 @@ export const CROPS: CropType[] = [
   { id: "potato", name: "Potato", cost: 10, grow: 80, value: 26, color: "#c9a36b" },
   { id: "corn", name: "Corn", cost: 15, grow: 110, value: 42, color: "#f5d33f" },
   { id: "pumpkin", name: "Pumpkin", cost: 25, grow: 160, value: 75, color: "#e8641d" },
-  { id: "moonmelon", name: "Moonmelon", cost: 45, grow: 260, value: 160, color: "#8fd3ff" },
+  { id: "moonmelon", name: "Moonmelon", cost: 45, grow: 330, value: 170, color: "#8fd3ff" },
 ];
 
 // Seed shop: carrots are always stocked, plus 2 more seeds picked by weight (rarer seeds less often).

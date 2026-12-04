@@ -50,6 +50,8 @@ interface Player {
   nightCatches: number;
   botThink: number;
   botStyle: "prop" | "villager";
+  botFlee: number;
+  botGoal: { x: number; y: number } | null;
   catchCooldown: number;
   stuck: number; // seconds left in a bear trap
   pocket: { trap: number; chime: number };
@@ -134,7 +136,7 @@ export class Room {
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
-      catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
+      catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
     };
     this.players.set(id, p);
     send(socket, { t: "welcome", id, room: this.code });
@@ -549,7 +551,7 @@ export class Room {
       }
     }
 
-    // each farm can lose at most 20% of its ripe crops (at least one)
+    // each farm can lose at most 25% of its ripe crops (at least one)
     this.stealLeft.clear();
     for (const p of humans) {
       let ripe = 0;
@@ -604,51 +606,83 @@ export class Room {
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
-      stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
+      stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
     };
     this.players.set(id, bot);
   }
 
   private thinkBot(b: Player, dt: number): void {
     if (this.phase !== "night" || b.caught) { b.dx = b.dy = 0; return; }
-    b.botThink -= dt;
-    // freeze as a prop when a farmer is close
-    const near = [...this.players.values()].some(
-      (o) => o.role === "farmer" && Math.hypot(o.x - b.x, o.y - b.y) < 130,
-    );
-    if (b.botStyle === "villager" && b.carrying.length === 0) {
-      // shuffle along like a sleepwalker until there is something to grab
-      b.disguise = "villager";
-    } else {
-      if (near && b.carrying.length === 0) {
-        if (!b.disguise) b.disguise = PROP_KINDS[Math.floor(Math.random() * 3)];
+    const farmers = [...this.players.values()].filter((o) => o.role === "farmer");
+    let foe: Player | null = null;
+    let fd = Infinity;
+    for (const f of farmers) {
+      const d = Math.hypot(f.x - b.x, f.y - b.y);
+      if (d < fd) { fd = d; foe = f; }
+    }
+    const lit = farmers.some((f) => inLantern(f, b));
+    const steer = (tx: number, ty: number) => {
+      const dx = tx - b.x;
+      const dy = ty - b.y;
+      const len = Math.hypot(dx, dy) || 1;
+      b.dx = dx / len;
+      b.dy = dy / len;
+      b.face = Math.atan2(dy, dx);
+    };
+    const flee = () => {
+      // away from the farmer, leaning toward the forest
+      const ax = foe ? b.x - foe.x : 0;
+      let ay = foe ? b.y - foe.y : 0;
+      const al = Math.hypot(ax, ay) || 1;
+      // do not get cornered against the top or bottom edge
+      if ((b.y < 70 && ay < 0) || (b.y > WORLD_H - 70 && ay > 0)) ay = 0;
+      steer(b.x + (ax / al) * 100 - 80, b.y + (ay / al) * 100);
+    };
+
+    // spotted up close, or carrying loot with a farmer nearby: drop the act and run
+    if (b.botFlee > 0) { b.botFlee -= dt; b.disguise = null; flee(); return; }
+    if ((lit && fd < 150) || (b.carrying.length > 0 && fd < 170)) {
+      b.botFlee = 1.2 + Math.random();
+      b.disguise = null;
+      flee();
+      return;
+    }
+    if (b.carrying.length === 0) {
+      if (b.botStyle === "villager") b.disguise = "villager"; // shuffle along like a sleepwalker
+      else if (fd < 140) {
+        // freeze as a prop until the farmer looks away
+        if (!b.disguise) b.disguise = PROP_KINDS[Math.floor(Math.random() * PROP_KINDS.length)];
         b.dx = b.dy = 0;
         return;
-      }
-      if (b.disguise && !near) b.disguise = null;
-    }
+      } else b.disguise = null;
+    } else b.disguise = null;
+
+    if (b.carrying.length >= 2 || (b.carrying.length > 0 && this.timeLeft < 20)) return steer(30, b.y);
+    // pick the ripe crop that is close to us and far from any farmer
     let target: { x: number; y: number } | null = null;
-    if (b.carrying.length >= 2 || (b.carrying.length > 0 && this.timeLeft < 20)) {
-      target = { x: 30, y: b.y };
-    } else {
-      let bestD = Infinity;
-      for (const [key, crop] of this.crops) {
-        if (crop.growth < CROPS[crop.type].grow) continue;
-        const [plotS, tileS] = key.split(":");
-        if ((this.stealLeft.get(Number(plotS)) ?? 0) <= 0) continue;
-        const c = tileCenter(Number(plotS), Number(tileS));
-        const d = Math.hypot(c.x - b.x, c.y - b.y);
-        if (d < bestD) { bestD = d; target = c; }
-      }
-      if (target && bestD < ACT_RANGE - 6) { this.steal(b); return; }
-      if (!target) target = b.carrying.length ? { x: 30, y: b.y } : { x: 300 + Math.random() * 1000, y: 520 };
+    let best = Infinity;
+    let bestD = Infinity;
+    for (const [key, crop] of this.crops) {
+      if (crop.growth < CROPS[crop.type].grow) continue;
+      const [plotS, tileS] = key.split(":");
+      if ((this.stealLeft.get(Number(plotS)) ?? 0) <= 0) continue;
+      const c = tileCenter(Number(plotS), Number(tileS));
+      const d = Math.hypot(c.x - b.x, c.y - b.y);
+      const guard = farmers.reduce((m, f) => Math.min(m, Math.hypot(f.x - c.x, f.y - c.y)), 400);
+      const score = d - 0.8 * guard - CROPS[crop.type].value * (crop.mut ? 1 : 0.2);
+      if (score < best) { best = score; bestD = d; target = c; }
     }
-    const dx = target.x - b.x;
-    const dy = target.y - b.y;
-    const len = Math.hypot(dx, dy) || 1;
-    b.dx = dx / len;
-    b.dy = dy / len;
-    b.face = Math.atan2(dy, dx);
+    if (target && bestD < ACT_RANGE - 6) { this.steal(b); return; }
+    if (!target) {
+      if (b.carrying.length) return steer(30, b.y);
+      b.botThink -= dt;
+      if (b.botThink <= 0 || !b.botGoal) {
+        b.botGoal = randomWaypoint();
+        b.botThink = 4 + Math.random() * 4;
+      }
+      target = b.botGoal;
+    }
+    steer(target.x, target.y);
   }
 
   // ---------- helpers ----------

@@ -12,7 +12,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Crop mutations: add Frozen (x3) and Glowing (x5) alongside Golden, with a collection book panel listing every crop and mutation found
 - [x] Seed shop restock: shop offers a random 3 of the 5 seeds, restocking every 5 minutes (scaled in FAST mode), rarer seeds appear less often
 - [x] Sound effects with the Web Audio API (no files needed): plant, harvest, sell, steal, catch, bark, dawn jingle; a mute button
-- [ ] Balance pass: tune crop values, steal cap and lantern size from the smoke test and bot games; write the numbers in README
+- [x] Balance pass: tune crop values, steal cap and lantern size from the smoke test and bot games; write the numbers in README
 
 ## Milestone 3: persistence
 
