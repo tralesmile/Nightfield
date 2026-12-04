@@ -72,6 +72,8 @@ node scripts/shield-test.mjs   # beginner shield, over two nights (same server a
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - Dawn shows the best steal and the best catch.
+- **Day and night:** the last 25 seconds of the day fade to an orange dusk, night darkness deepens over its first seconds and lifts before dawn, and dawn fades from blue to warm light. Fireflies drift over the fields at night.
+- **Weather:** at the start of each day and each night there is a 25% chance of rain until the next phase (🌧 in the top bar). Rain makes crops grow twice as fast. Test setting: `RAIN=1` always rains, `RAIN=0` never.
 - **Pixel art:** every sprite (farmers with walk frames and hats or masks, crops at three growth stages and ripe, props, market stalls, trees, sleepwalkers, the guard dog, grass, path and soil tiles) is drawn in code from small letter grids onto offscreen canvases and scaled up without smoothing. No image files.
 - Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
 
@@ -109,5 +111,5 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Day/night transitions, home screen and public villages
+- Home screen and public villages
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)

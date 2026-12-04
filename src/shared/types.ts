@@ -3,6 +3,7 @@
 import type { DisguiseKind, GearKind, PropKind } from "./config.js";
 
 export type Phase = "day" | "night" | "dawn";
+export type Weather = "clear" | "rain";
 export type Role = "none" | "farmer" | "raider";
 
 export interface Item {
@@ -60,6 +61,8 @@ export type ServerMsg =
       t: "state";
       phase: Phase;
       timeLeft: number;
+      phaseLen: number; // seconds this phase lasts in total (for dusk and dawn fades)
+      weather: Weather;
       night: number;
       players: PlayerView[];
       crops: CropView[];

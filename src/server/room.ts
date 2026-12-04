@@ -7,11 +7,11 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, RAIN_CHANCE, RAIN_GROWTH, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
-  ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
+  ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView, Weather,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
 import { loadProfile, saveProfile, type Profile } from "./store.js";
@@ -23,6 +23,7 @@ const DAY_SECONDS = Number(process.env.DAY_S) || PHASE_SECONDS.day / TIME_SCALE;
 const NIGHT_SECONDS = Number(process.env.NIGHT_S) || PHASE_SECONDS.night / TIME_SCALE;
 const BOTS = process.env.BOTS !== "0";
 const FIRST_COINS = Number(process.env.START_COINS) || START_COINS; // test setting
+const RAIN_SETTING = process.env.RAIN; // test setting: "1" always rains, "0" never
 const TICK_MS = 50;
 const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
 const SAVE_EVERY = 60; // seconds between profile saves
@@ -103,6 +104,8 @@ export class Room {
   private props: Prop[] = staticProps().map((p) => ({ ...p, owner: null }));
   private phase: Phase = "day";
   private timeLeft = DAY_SECONDS;
+  private phaseLen = DAY_SECONDS;
+  private weather: Weather = "clear";
   private night = 0;
   private stealLeft = new Map<number, number>();
   private villagers: Villager[] = [];
@@ -115,6 +118,7 @@ export class Room {
 
   constructor(readonly code: string, private onEmpty: () => void) {
     this.timer = setInterval(() => this.tick(TICK_MS / 1000), TICK_MS);
+    this.rollWeather();
   }
 
   get humanCount(): number {
@@ -588,7 +592,7 @@ export class Room {
     // crops grow in every phase; FAST mode speeds growth up as much as the clock
     for (const crop of this.crops.values()) {
       const max = CROPS[crop.type].grow;
-      if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE);
+      if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE * (this.weather === "rain" ? RAIN_GROWTH : 1));
     }
 
     if (this.phase === "night") {
@@ -660,7 +664,8 @@ export class Room {
   private startNight(): void {
     this.phase = "night";
     this.night++;
-    this.timeLeft = NIGHT_SECONDS;
+    this.timeLeft = this.phaseLen = NIGHT_SECONDS;
+    this.rollWeather();
     const humans = [...this.players.values()].filter((p) => !p.bot);
     if (BOTS && humans.length < 2) this.addBot();
     if (BOTS && humans.length < 4) this.addBot();
@@ -716,7 +721,7 @@ export class Room {
 
   private startDawn(): void {
     this.phase = "dawn";
-    this.timeLeft = PHASE_SECONDS.dawn; // dawn is short in every mode
+    this.timeLeft = this.phaseLen = PHASE_SECONDS.dawn; // dawn is short in every mode
     this.villagers = [];
     this.gear = this.gear.filter((g) => !g.sprung);
     const all = [...this.players.values()];
@@ -744,8 +749,18 @@ export class Room {
 
   private startDay(): void {
     this.phase = "day";
-    this.timeLeft = DAY_SECONDS;
+    this.timeLeft = this.phaseLen = DAY_SECONDS;
     this.broadcast({ t: "event", text: "A new day. Plant, harvest, sell, and get ready for tonight.", big: true });
+    this.rollWeather();
+  }
+
+  /** Rain or clear skies until the next day or night; rain doubles crop growth. */
+  private rollWeather(): void {
+    const was = this.weather;
+    const rain = RAIN_SETTING === "1" || (RAIN_SETTING !== "0" && Math.random() < RAIN_CHANCE);
+    this.weather = rain ? "rain" : "clear";
+    if (rain && was !== "rain") this.broadcast({ t: "event", text: `It's raining! Crops grow ${RAIN_GROWTH}x as fast.` });
+    else if (!rain && was === "rain") this.broadcast({ t: "event", text: "The rain has stopped." });
   }
 
   // ---------- bots (fill nights when few humans play) ----------
@@ -887,6 +902,7 @@ export class Room {
     ]);
     const base = {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
+      phaseLen: Math.round(this.phaseLen), weather: this.weather,
       night: this.night, players, crops, props: this.props, villagers,
       shop: { stock: this.stock, restock: Math.ceil(this.restockLeft) },
     };

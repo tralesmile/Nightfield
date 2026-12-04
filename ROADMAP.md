@@ -25,7 +25,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 ## Milestone 4: look and launch
 
 - [x] Pixel-art style: draw every sprite (players, crops, props, stations, trees, villagers) as small pixel-art images generated in code onto offscreen canvases, with walk animation frames
-- [ ] Day/night transitions: dusk and dawn colour fades, fireflies at night, simple weather (rain doubles growth)
+- [x] Day/night transitions: dusk and dawn colour fades, fireflies at night, simple weather (rain doubles growth)
 - [ ] Home screen: create village, join by code, list public villages with player counts
 - [ ] Public servers: rooms named PUBLIC-1, PUBLIC-2... auto-fill up to 8 players
 - [ ] Cosmetics shop (hats, outfit colours, plot fences) bought with coins; nothing that wins a night

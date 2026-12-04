@@ -13,6 +13,7 @@ await Promise.all([a.ready, b.ready]);
 await waitFor(() => a.state && b.state, 3000, "state");
 log("joined room", ROOM, "plots", a.me().plot, b.me().plot);
 check(a.me().plot !== b.me().plot, "players get different plots");
+check(["clear", "rain"].includes(a.state.weather) && a.state.phaseLen === 75, `weather (${a.state.weather}) and phase length are sent`);
 
 // Seed shop: 3 seeds on sale (carrots always), a starter pouch of 3 carrot seeds
 check(a.state.shop.stock.length === 3 && a.state.shop.stock.includes(0), `shop stocks 3 seeds incl. carrot (${a.state.shop.stock})`);

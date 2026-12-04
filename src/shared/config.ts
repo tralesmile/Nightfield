@@ -65,6 +65,10 @@ export const SHIELD_LEVEL = 5;
 /** Seconds a dropped connection keeps its place (role, position, loot) before the player leaves. */
 export const RECONNECT_GRACE = 60;
 
+/** Weather is rolled at the start of each day and night. Rain makes crops grow twice as fast. */
+export const RAIN_CHANCE = 0.25;
+export const RAIN_GROWTH = 2;
+
 /** Crops keep growing while their farmer is away, for at most this long (real time). */
 export const OFFLINE_GROWTH_CAP_H = 8;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more

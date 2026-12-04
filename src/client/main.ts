@@ -216,7 +216,9 @@ function updateHud(): void {
   const me = state.players.find((p) => p.id === myId);
   const phase = $("phase");
   phase.className = state.phase;
-  phase.textContent = state.phase === "day" ? `Day ${state.night + 1}` : state.phase === "night" ? `Night ${state.night}` : "Dawn";
+  phase.textContent = (state.phase === "day" ? `Day ${state.night + 1}` : state.phase === "night" ? `Night ${state.night}` : "Dawn") +
+    (state.weather === "rain" ? " 🌧" : "");
+  phase.title = state.weather === "rain" ? "Raining: crops grow twice as fast" : "";
   const m = Math.floor(state.timeLeft / 60);
   const s = String(state.timeLeft % 60).padStart(2, "0");
   $("timer").textContent = `${m}:${s}`;
@@ -464,12 +466,92 @@ function draw(t: number): void {
   drawWorld(t);
   ctx.restore();
 
-  if (state?.phase === "night" && me) drawDarkness(me, t);
-  else if (state?.phase === "dawn") {
-    ctx.fillStyle = "rgba(255, 150, 90, 0.18)";
+  drawSky(me, t, W, H);
+  if (state && me) drawLabels(me);
+}
+
+/** Phase timing smoothed on our own clock, so fades move every frame (the server sends whole seconds). */
+let phaseClock = { phase: "", start: 0 };
+function phaseElapsed(): number {
+  if (!state) return 0;
+  const now = performance.now();
+  if (phaseClock.phase !== state.phase) phaseClock = { phase: state.phase, start: now - (state.phaseLen - state.timeLeft) * 1000 };
+  return (now - phaseClock.start) / 1000;
+}
+
+const smoothstep = (x: number) => { const k = clamp(x, 0, 1); return k * k * (3 - 2 * k); };
+
+/** Dusk and dawn colour fades, night darkness, fireflies and rain. */
+function drawSky(me: PlayerView | undefined, t: number, W: number, H: number): void {
+  if (!state) return;
+  const el = phaseElapsed();
+  const left = Math.max(0, state.phaseLen - el);
+  if (state.phase === "day") {
+    // dusk: the last 25 seconds (or fifth of the day) turn orange, then blue
+    const dusk = smoothstep(1 - left / Math.min(25, state.phaseLen * 0.2));
+    if (dusk > 0) {
+      ctx.fillStyle = `rgba(255, 120, 50, ${0.22 * dusk})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = `rgba(10, 14, 50, ${0.45 * dusk * dusk})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  } else if (state.phase === "night" && me) {
+    // darkness deepens over the first seconds and lifts a little before dawn
+    const a = 0.5 + 0.38 * smoothstep(el / 5) - 0.18 * smoothstep(1 - left / 6);
+    drawDarkness(me, t, a);
+    drawFireflies(t);
+  } else if (state.phase === "dawn") {
+    const k = smoothstep(el / Math.max(1, state.phaseLen));
+    ctx.fillStyle = `rgba(10, 14, 50, ${0.6 * (1 - k) * (1 - k)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `rgba(255, 150, 90, ${0.28 * (1 - k * 0.6)})`;
     ctx.fillRect(0, 0, W, H);
   }
-  if (state && me) drawLabels(me);
+  if (state.weather === "rain") drawRain(t, W, H);
+}
+
+/** Fireflies drift over the fields at night, drawn above the darkness. */
+function drawFireflies(t: number): void {
+  ctx.save();
+  ctx.translate(innerWidth / 2, innerHeight / 2);
+  ctx.scale(cam.scale, cam.scale);
+  ctx.translate(-cam.x, -cam.y);
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 46; i++) {
+    const bx = ((i * 7919) % (WORLD_W - FOREST_W)) + FOREST_W;
+    const by = (i * 104729) % WORLD_H;
+    const x = bx + Math.sin(t * 0.4 + i) * 40 + Math.sin(t * 1.3 + i * 2) * 8;
+    const y = by + Math.cos(t * 0.3 + i * 1.7) * 30;
+    const blink = Math.max(0, Math.sin(t * 2 + i * 1.3));
+    if (blink < 0.05) continue;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 9);
+    g.addColorStop(0, `rgba(220, 255, 120, ${0.8 * blink})`);
+    g.addColorStop(1, "rgba(220, 255, 120, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 9, y - 9, 18, 18);
+    ctx.fillStyle = `rgba(255, 255, 200, ${blink})`;
+    ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+  }
+  ctx.restore();
+}
+
+/** Rain: a grey veil and falling streaks in screen space. */
+function drawRain(t: number, W: number, H: number): void {
+  ctx.fillStyle = "rgba(60, 80, 110, 0.16)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(200, 220, 255, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  const n = Math.round((W * H) / 9000);
+  for (let i = 0; i < n; i++) {
+    const sx = (i * 7919) % W;
+    const speed = 500 + ((i * 31) % 200);
+    const y = ((i * 104729) % H + t * speed) % (H + 40) - 20;
+    const x = (sx - t * 60 + W * 4) % W;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 4, y + 14);
+  }
+  ctx.stroke();
 }
 
 function lerpPos(p: { id: string; x: number; y: number }): { x: number; y: number } {
@@ -795,14 +877,14 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
 }
 
 /** Night: everything is dark except your own light, farmers' lanterns, and glowing things. */
-function drawDarkness(me: PlayerView, t: number): void {
+function drawDarkness(me: PlayerView, t: number, alpha = 0.88): void {
   if (!state) return;
   const W = dark.width;
   const H = dark.height;
   dctx.setTransform(1, 0, 0, 1, 0, 0);
   dctx.globalCompositeOperation = "source-over";
   dctx.clearRect(0, 0, W, H);
-  dctx.fillStyle = "rgba(6, 10, 32, 0.88)";
+  dctx.fillStyle = `rgba(6, 10, 32, ${alpha})`;
   dctx.fillRect(0, 0, W, H);
   dctx.globalCompositeOperation = "destination-out";
   const k = cam.scale * dpr;
