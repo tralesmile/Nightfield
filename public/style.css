@@ -127,3 +127,9 @@ button:active { transform: translateY(1px); }
 .style-row button.wearing { background: #7be37b; }
 .style-row button.owned { background: #26314a; color: #fff; }
 .style-row button:disabled { opacity: .45; }
+
+/* Discord Activity mode: one village per activity instance, no public list */
+.discord-only { display: none; }
+body.discord .discord-only { display: block; }
+body.discord .web-only { display: none !important; }
+body.discord .panel .joinrow input { pointer-events: none; opacity: .7; }

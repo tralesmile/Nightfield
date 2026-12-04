@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nightfield</title>
+</head>
+<body style="background:#1d2b1a">
+  <!--
+    Entry page for the Discord Activity (embedded app). Discord adds instance_id, channel_id,
+    guild_id and frame_id to the URL; the game turns the instance into a shared village code.
+    Set the activity's entry point to /discord.html, or keep / (the main page detects frame_id too).
+    No secrets here: the OAuth client secret, if you add the SDK login later, stays in server env vars.
+  -->
+  <script>
+    const q = new URLSearchParams(location.search);
+    q.set("embed", "discord");
+    location.replace("/?" + q.toString());
+  </script>
+</body>
+</html>

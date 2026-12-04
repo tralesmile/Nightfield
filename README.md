@@ -63,6 +63,8 @@ One small shared machine (256 MB) is plenty for a few villages and costs a few d
 
 Health check: `GET /health` returns `{"ok":true,"rooms":N}`.
 
+**Discord Activity:** the game also runs inside Discord voice channels (one shared village per activity). Setup steps, the entry page (`public/discord.html`) and how to add Discord's SDK for usernames are in [docs/DISCORD.md](docs/DISCORD.md).
+
 ## Controls
 
 | Action | Keyboard | Phone |
@@ -142,4 +144,4 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Discord Activity, then mobile (Capacitor) and Steam (Electron)
+- Mobile polish and app wrappers (Capacitor, Electron)

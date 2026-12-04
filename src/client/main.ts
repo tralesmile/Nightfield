@@ -39,6 +39,21 @@ const roomInput = $<HTMLInputElement>("room");
 const nameInput = $<HTMLInputElement>("name");
 roomInput.value = (params.get("room") ?? "").toUpperCase();
 nameInput.value = loadName();
+
+// Discord Activity: Discord opens the game in an iframe with instance_id / channel_id in the URL.
+// Everyone in the same activity instance shares one village, named from a hash of the instance.
+const discordId = params.get("instance_id") ?? params.get("channel_id");
+const inDiscord = !!discordId && (params.has("frame_id") || params.get("embed") === "discord");
+if (inDiscord) {
+  let h = 0x811c9dc5;
+  for (const ch of discordId!) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  roomInput.value = `DC-${h.toString(36).toUpperCase().padStart(7, "0").slice(0, 7)}`;
+  document.body.classList.add("discord");
+  $("quick").hidden = true;
+  $("create").hidden = true;
+  $("share").hidden = true; // invite friends with Discord's own invite instead
+  $("play").textContent = "Play";
+}
 const cleanCode = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
 $("play").addEventListener("click", () => {
   quickTries = 0;
@@ -97,8 +112,8 @@ async function refreshPublics(): Promise<void> {
     box.appendChild(row);
   }
 }
-void refreshPublics();
-const publicTimer = window.setInterval(() => { if (myId) clearInterval(publicTimer); else void refreshPublics(); }, 3000);
+if (!inDiscord) void refreshPublics();
+const publicTimer = window.setInterval(() => { if (myId || inDiscord) clearInterval(publicTimer); else void refreshPublics(); }, 3000);
 
 function randomCode(): string {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -135,7 +150,7 @@ function start(code: string): void {
   const name = nameInput.value.trim() || "Farmer";
   const room = cleanCode(code) || randomCode();
   saveName(name);
-  history.replaceState(null, "", `?room=${room}`);
+  if (!inDiscord) history.replaceState(null, "", `?room=${room}`);
   joined = { name, room };
   connect();
 }
@@ -179,7 +194,7 @@ function onMessage(msg: ServerMsg): void {
       $("hud").hidden = false;
       buildSeedButtons();
       buildShop();
-      toast(rejoin ? "Reconnected!" : `Joined village ${msg.room}. Invite friends with the link!`);
+      toast(rejoin ? "Reconnected!" : inDiscord ? "Joined this activity's village. Invite friends from Discord!" : `Joined village ${msg.room}. Invite friends with the link!`);
       break;
     case "reject":
       $("error").textContent = msg.reason;
