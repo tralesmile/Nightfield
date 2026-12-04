@@ -189,6 +189,7 @@ src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects),
               sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames),
+              world.ts (the village background: grass, path, square, pond, cottages, trees),
               touch.ts (virtual joystick)
 public/       index.html, style.css, manifest.webmanifest, sw.js (service worker), icons/ (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)

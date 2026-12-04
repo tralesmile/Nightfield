@@ -214,28 +214,28 @@ export function villagerWaypoints(): { x: number; y: number }[] {
   return pts;
 }
 
-/** Fixed decoration props: also the shapes raiders can disguise as. */
+/**
+ * Fixed hiding props, placed where a farm would keep them: hay bales by the pens and plots,
+ * barrels by the stalls and cottages, pumpkins in little patches. Raiders disguise as these shapes.
+ */
 export function staticProps(): { x: number; y: number; kind: PropKind }[] {
   const out: { x: number; y: number; kind: PropKind }[] = [];
-  let seed = 7;
-  const rnd = () => {
-    seed = (seed * 9301 + 49297) % 233280;
-    return seed / 233280;
-  };
-  for (let i = 0; i < 46; i++) {
-    const x = FOREST_W + 40 + rnd() * (WORLD_W - FOREST_W - 80);
-    const y = 40 + rnd() * (WORLD_H - 80);
-    // keep props off plots and stations
-    let blocked = false;
-    for (let p = 0; p < MAX_PLAYERS; p++) {
-      const r = plotRect(p);
-      if (x > r.x - 40 && x < r.x + r.w + 40 && y > r.y - 50 && y < r.y + r.h + 40) blocked = true;
-    }
-    if (Math.hypot(x - MARKET.x, y - MARKET.y) < 90 || Math.hypot(x - SHOP.x, y - SHOP.y) < 90) blocked = true;
-    for (const r of PENS) if (x > r.x - 30 && x < r.x + r.w + 30 && y > r.y - 30 && y < r.y + r.h + 30) blocked = true;
-    if (blocked) continue;
-    out.push({ x: Math.round(x), y: Math.round(y), kind: PROP_KINDS[Math.floor(rnd() * 3)] });
+  const add = (kind: PropKind, pts: number[][]) => { for (const [x, y] of pts) out.push({ x, y, kind }); };
+  const [p1, p2] = PENS;
+  add("bale", [
+    [p1.x + p1.w + 24, p1.y + 14], [p1.x + p1.w + 24, p1.y + 52], [p1.x + 40, p1.y - 30], [p1.x + 82, p1.y - 28],
+    [p2.x - 24, p2.y + 20], [p2.x - 24, p2.y + 58], [p2.x + 60, p2.y + p2.h + 30], [p2.x + 160, p2.y + p2.h + 28],
+    [560, 330], [1180, 400], [300, 760], [1180, 740],
+  ]);
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const r = plotRect(i);
+    add("bale", [[r.x + r.w + 26, i < 4 ? r.y + r.h + 26 : r.y + r.h - 6]]);
   }
+  add("barrel", [[548, 500], [548, 546], [692, 552], [1052, 500], [1052, 546], [908, 552], [462, 996], [782, 996], [1102, 996], [1422, 996]]);
+  add("pumpkin", [
+    [700, 360], [730, 374], [712, 396], [1060, 690], [1090, 702], [1070, 724],
+    [470, 640], [500, 656], [482, 678], [1400, 330], [1430, 346], [1410, 368], [850, 960], [880, 976], [862, 998],
+  ]);
   return out;
 }
 

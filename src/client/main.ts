@@ -8,6 +8,7 @@ import {
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
+import { buildBackground, NIGHT_LIGHTS } from "./world.js";
 import {
   blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite, witheredSprite, animalSprite,
@@ -778,42 +779,8 @@ function lerpPos(p: { id: string; x: number; y: number }): { x: number; y: numbe
   return s;
 }
 
-/** Grass, the village path and the forest never change: drawn once into an offscreen canvas. */
+/** Grass, the path, the square and the decorations never change: drawn once (see world.ts). */
 let background: HTMLCanvasElement | null = null;
-function buildBackground(): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = WORLD_W;
-  c.height = WORLD_H;
-  const g = c.getContext("2d")!;
-  g.imageSmoothingEnabled = false;
-  for (let x = 0; x < WORLD_W; x += TILE) {
-    for (let y = 0; y < WORLD_H; y += TILE) {
-      const onPath = x >= FOREST_W && y + TILE > 470 && y < 570;
-      const v = (x / TILE + y / TILE) % 2;
-      g.drawImage(onPath ? pathTile(v) : grassTile(v), x, y, TILE, TILE);
-    }
-  }
-  // the path is 100 px tall: trim the tiles back to grass above and below it
-  for (let x = FOREST_W; x < WORLD_W; x += TILE) {
-    const v = (x / TILE) % 2;
-    g.drawImage(grassTile(v), 0, 0, 20, 15, x, 440, TILE, 30);
-    g.drawImage(grassTile(1 - v), 0, 5, 20, 15, x, 570, TILE, 30);
-  }
-  g.fillStyle = "#8f7a4e";
-  g.fillRect(FOREST_W, 468, WORLD_W - FOREST_W, 2);
-  g.fillRect(FOREST_W, 570, WORLD_W - FOREST_W, 2);
-  // forest strip: rows of pixel trees, back to front
-  g.fillStyle = "#1c3a19";
-  g.fillRect(0, 0, FOREST_W, WORLD_H);
-  let k = 0;
-  for (let y = -10; y < WORLD_H + 20; y += 38) {
-    for (let x = 16; x < FOREST_W + 10; x += 40) {
-      const img = treeSprite((k++ % 3 === 0 ? 1 : 0) as 0 | 1);
-      g.drawImage(img, x + ((y / 38) % 2 ? 14 : 0) - 24, y - 24, 48, 48);
-    }
-  }
-  return c;
-}
 
 function drawWorld(t: number): void {
   background ??= buildBackground();
