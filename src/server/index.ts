@@ -6,7 +6,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
 import { acceptUpgrade } from "./ws.js";
-import { cleanToken } from "./store.js";
+import { cleanToken, DATA_DIR } from "./store.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const PUBLIC_DIR = resolve(fileURLToPath(new URL("../../public", import.meta.url)));
@@ -84,6 +84,14 @@ server.on("upgrade", (req, sock) => {
   };
 });
 
+// save every farm before the server stops (Ctrl+C, or the host restarting it)
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    for (const room of rooms.values()) room.saveAll();
+    process.exit(0);
+  });
+}
+
 server.listen(PORT, () => {
-  console.log(`Nightfield running on http://localhost:${PORT}${process.env.FAST === "1" ? " (FAST mode)" : ""}`);
+  console.log(`Nightfield running on http://localhost:${PORT}${process.env.FAST === "1" ? " (FAST mode)" : ""}, saving to ${DATA_DIR}`);
 });

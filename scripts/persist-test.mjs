@@ -4,6 +4,12 @@
 
 import { client, check, finish, log, sleep, waitFor } from "./lib.mjs";
 import { tileCenter } from "../public/js/shared/config.js";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const DATA_DIR = process.env.DATA_DIR ?? new URL("../data", import.meta.url).pathname;
+const saveFile = (t) => `${DATA_DIR}/players/${createHash("sha256").update(t).digest("hex").slice(0, 32)}.json`;
+const readSave = (t) => { try { return JSON.parse(readFileSync(saveFile(t), "utf8")); } catch { return null; } };
 
 const ROOM = "SAVE" + Math.floor(Math.random() * 1000);
 const token = "test-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -40,6 +46,9 @@ tab2.ws.close();
 await sleep(500);
 check(!anon.state.players.some((p) => p.name === "Petra"), "Petra left the village");
 check(!anon.state.crops.some((c) => c[0] === plot), "her crops left with her");
+const file = readSave(token);
+check(file && file.coins === before.coins && file.farm.length === 2, `saved to ${saveFile(token).replace(/.*\/data\//, "data/")}`);
+check(!JSON.stringify(file).includes(token), "the save file does not contain the secret token");
 
 // back again, into a different village: the farm comes along
 log("rejoining");

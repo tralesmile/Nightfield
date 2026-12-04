@@ -25,6 +25,7 @@ const BOTS = process.env.BOTS !== "0";
 const FIRST_COINS = Number(process.env.START_COINS) || START_COINS; // test setting
 const TICK_MS = 50;
 const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
+const SAVE_EVERY = 60; // seconds between profile saves
 
 interface Player {
   id: string;
@@ -108,6 +109,7 @@ export class Room {
   private tickCount = 0;
   private stock = rollStock();
   private restockLeft = RESTOCK_SECONDS / TIME_SCALE;
+  private saveLeft = SAVE_EVERY;
 
   constructor(readonly code: string, private onEmpty: () => void) {
     this.timer = setInterval(() => this.tick(TICK_MS / 1000), TICK_MS);
@@ -558,6 +560,11 @@ export class Room {
     }
 
     if (this.tickCount % SEND_EVERY === 0) this.sendState();
+    this.saveLeft -= dt;
+    if (this.saveLeft <= 0) {
+      this.saveLeft = SAVE_EVERY;
+      this.saveAll();
+    }
   }
 
   private move(p: Player, dt: number): void {

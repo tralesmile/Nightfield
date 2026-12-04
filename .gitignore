@@ -3,3 +3,4 @@ dist/
 public/js/
 *.log
 .DS_Store
+data/

@@ -33,6 +33,8 @@ node scripts/gear-test.mjs
 
 `START_COINS` sets each new player's coins (a test setting).
 
+**Saves:** profiles are stored as one JSON file per player in `data/players/` (gitignored; set `DATA_DIR` to put them elsewhere, for example on a mounted disk when hosting). A profile is saved when the player leaves, every minute while they play, and for everyone when the server is stopped with Ctrl+C or SIGTERM. Files are named by a hash of the account token, so they do not contain the secret itself. Back up the folder to keep your players' farms.
+
 ## Controls
 
 | Action | Keyboard | Phone |
