@@ -7,6 +7,10 @@ import {
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
+import {
+  blit, dogSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
+  stallSprite, treeSprite, villagerSprite,
+} from "./sprites.js";
 
 type State = Extract<ServerMsg, { t: "state" }>;
 
@@ -481,28 +485,46 @@ function lerpPos(p: { id: string; x: number; y: number }): { x: number; y: numbe
   return s;
 }
 
-function drawWorld(t: number): void {
-  // grass
-  ctx.fillStyle = "#5c9a4a";
-  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-  ctx.fillStyle = "#67a653";
+/** Grass, the village path and the forest never change: drawn once into an offscreen canvas. */
+let background: HTMLCanvasElement | null = null;
+function buildBackground(): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = WORLD_W;
+  c.height = WORLD_H;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = false;
   for (let x = 0; x < WORLD_W; x += TILE) {
-    for (let y = 0; y < WORLD_H; y += TILE) if (((x + y) / TILE) % 2 === 0) ctx.fillRect(x, y, TILE, TILE);
-  }
-  // village path
-  ctx.fillStyle = "#c8b07a";
-  ctx.fillRect(FOREST_W, 470, WORLD_W - FOREST_W, 100);
-  // forest strip
-  ctx.fillStyle = "#24461f";
-  ctx.fillRect(0, 0, FOREST_W, WORLD_H);
-  for (let y = 20; y < WORLD_H; y += 46) {
-    for (let x = 18; x < FOREST_W; x += 44) {
-      ctx.fillStyle = "#1a3517";
-      circle(x + ((y / 46) % 2) * 12, y, 22);
-      ctx.fillStyle = "#2f5d27";
-      circle(x + ((y / 46) % 2) * 12 - 4, y - 5, 15);
+    for (let y = 0; y < WORLD_H; y += TILE) {
+      const onPath = x >= FOREST_W && y + TILE > 470 && y < 570;
+      const v = (x / TILE + y / TILE) % 2;
+      g.drawImage(onPath ? pathTile(v) : grassTile(v), x, y, TILE, TILE);
     }
   }
+  // the path is 100 px tall: trim the tiles back to grass above and below it
+  for (let x = FOREST_W; x < WORLD_W; x += TILE) {
+    g.drawImage(grassTile(1), 0, 0, 20, 5, x, 440, TILE, 10);
+    g.drawImage(grassTile(0), 0, 0, 20, 5, x, 570, TILE, 10);
+  }
+  g.fillStyle = "#8f7a4e";
+  g.fillRect(FOREST_W, 468, WORLD_W - FOREST_W, 2);
+  g.fillRect(FOREST_W, 570, WORLD_W - FOREST_W, 2);
+  // forest strip: rows of pixel trees, back to front
+  g.fillStyle = "#1c3a19";
+  g.fillRect(0, 0, FOREST_W, WORLD_H);
+  let k = 0;
+  for (let y = -10; y < WORLD_H + 20; y += 38) {
+    for (let x = 16; x < FOREST_W + 10; x += 40) {
+      const img = treeSprite((k++ % 3 === 0 ? 1 : 0) as 0 | 1);
+      g.drawImage(img, x + ((y / 38) % 2 ? 14 : 0) - 24, y - 24, 48, 48);
+    }
+  }
+  return c;
+}
+
+function drawWorld(t: number): void {
+  background ??= buildBackground();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(background, 0, 0);
   if (!state) return;
 
   // plots
@@ -511,14 +533,16 @@ function drawWorld(t: number): void {
   for (let i = 0; i < 8; i++) {
     const r = plotRect(i);
     const owner = owners.get(i);
-    ctx.fillStyle = owner ? "#7a5232" : "rgba(122, 82, 50, 0.35)";
-    roundRect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 8);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.18)";
-    ctx.lineWidth = 1;
+    // a wooden border, then tilled soil tiles
+    ctx.fillStyle = owner ? "#5a3a1e" : "rgba(90, 58, 30, 0.45)";
+    ctx.fillRect(r.x - 6, r.y - 6, r.w + 12, r.h + 12);
+    ctx.fillStyle = owner ? "#8f6638" : "rgba(143, 102, 56, 0.45)";
+    ctx.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+    ctx.globalAlpha = owner ? 1 : 0.55;
     for (let cx = 0; cx < PLOT_COLS; cx++) {
-      for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.strokeRect(r.x + cx * TILE + 3, r.y + cy * TILE + 3, TILE - 6, TILE - 6);
+      for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.drawImage(soilTile(!!owner), r.x + cx * TILE, r.y + cy * TILE, TILE, TILE);
     }
+    ctx.globalAlpha = 1;
     if (owner) {
       // beginners are shielded from veteran raiders
       const shield = owner.level < SHIELD_LEVEL ? "🛡 " : "";
@@ -540,44 +564,32 @@ function drawWorld(t: number): void {
     const crop = CROPS[type];
     const ripe = progress >= 100;
     if (!ripe) {
-      ctx.fillStyle = "#3f8a2f";
-      const size = 4 + (progress / 100) * 8;
-      circle(c.x, c.y + 4, size);
+      blit(ctx, sproutSprite(progress), c.x, c.y - 2, 3);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.fillRect(c.x - 14, c.y + 13, 28, 4);
+      ctx.fillRect(c.x - 14, c.y + 14, 28, 4);
       ctx.fillStyle = "#9be07a";
-      ctx.fillRect(c.x - 14, c.y + 13, 28 * (progress / 100), 4);
+      ctx.fillRect(c.x - 14, c.y + 14, 28 * (progress / 100), 4);
     } else {
-      ctx.fillStyle = "#3f8a2f";
-      circle(c.x - 6, c.y - 4, 6);
-      circle(c.x + 6, c.y - 4, 6);
       if (mut === 2) {
         // glowing: a soft green halo
-        const g = ctx.createRadialGradient(c.x, c.y + 3, 4, c.x, c.y + 3, 22);
+        const g = ctx.createRadialGradient(c.x, c.y, 4, c.x, c.y, 22);
         g.addColorStop(0, `rgba(166, 255, 92, ${0.55 + 0.25 * Math.sin(t * 4)})`);
         g.addColorStop(1, "rgba(166, 255, 92, 0)");
         ctx.fillStyle = g;
-        circle(c.x, c.y + 3, 22);
+        circle(c.x, c.y, 22);
       }
-      ctx.fillStyle = mut ? MUTATIONS[mut].color : crop.color;
-      circle(c.x, c.y + 3, 11);
+      blit(ctx, ripeSprite(crop.id, mut ? MUTATIONS[mut].color : crop.color), c.x, c.y, 3);
       if (mut === 1) {
-        // frozen: ice shards
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let k = 0; k < 3; k++) {
-          const a = k * (Math.PI / 3) + 0.3;
-          ctx.moveTo(c.x - Math.cos(a) * 7, c.y + 3 - Math.sin(a) * 7);
-          ctx.lineTo(c.x + Math.cos(a) * 7, c.y + 3 + Math.sin(a) * 7);
-        }
-        ctx.stroke();
+        // frozen: pixel ice glints
+        ctx.fillStyle = "#ffffff";
+        for (const [dx, dy] of [[-9, -6], [6, 3], [-3, 9]]) { ctx.fillRect(c.x + dx, c.y + dy, 3, 3); }
       } else if (mut === 3) {
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + 0.5 * Math.sin(t * 6)})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(c.x, c.y + 3, 14, 0, Math.PI * 2);
-        ctx.stroke();
+        // golden: twinkling sparkles
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + 0.5 * Math.sin(t * 6)})`;
+        for (const [dx, dy] of [[-13, -10], [11, -4], [-6, 12]]) {
+          ctx.fillRect(c.x + dx - 1, c.y + dy - 4, 3, 9);
+          ctx.fillRect(c.x + dx - 4, c.y + dy - 1, 9, 3);
+        }
       }
     }
   }
@@ -604,22 +616,17 @@ function drawWorld(t: number): void {
 }
 
 function station(x: number, y: number, color: string, title: string, sub: string): void {
-  ctx.fillStyle = "#6b4a2b";
-  ctx.fillRect(x - 46, y - 10, 92, 36);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x - 54, y - 6);
-  ctx.lineTo(x - 40, y - 34);
-  ctx.lineTo(x + 40, y - 34);
-  ctx.lineTo(x + 54, y - 6);
-  ctx.closePath();
-  ctx.fill();
+  blit(ctx, stallSprite(color), x, y - 6, 3);
   ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
-  ctx.font = "bold 13px system-ui";
-  ctx.fillText(title, x, y - 15);
-  ctx.font = "11px system-ui";
-  ctx.fillText(sub, x, y + 12);
+  ctx.font = "bold 13px ui-monospace, monospace";
+  ctx.fillText(title, x, y + 25);
+  ctx.font = "bold 11px ui-monospace, monospace";
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  const w = ctx.measureText(sub).width + 10;
+  ctx.fillRect(x - w / 2, y + 36, w, 15);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(sub, x, y + 47);
 }
 
 function drawGear(g: GearView, t: number): void {
@@ -669,24 +676,9 @@ function drawGear(g: GearView, t: number): void {
     }
   } else {
     // guard dog, sitting
-    const wag = Math.sin(t * 8) * 0.5;
     ctx.fillStyle = "rgba(0,0,0,0.25)";
-    ctx.beginPath(); ctx.ellipse(x, y + 10, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#7a4e2a";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(x + 8, y + 4); ctx.lineTo(x + 14 + wag * 4, y - 4); ctx.stroke();
-    ctx.fillStyle = "#a8703f";
-    ctx.beginPath(); ctx.ellipse(x, y + 2, 10, 9, 0, 0, Math.PI * 2); ctx.fill();
-    circle(x - 4, y - 9, 7);
-    ctx.fillStyle = "#7a4e2a";
-    ctx.beginPath(); ctx.ellipse(x - 10, y - 9, 3, 6, 0.3, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(x + 2, y - 10, 3, 6, -0.3, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#222";
-    circle(x - 6, y - 10, 1.4);
-    circle(x - 9, y - 6, 1.8);
-    ctx.fillStyle = "#d9433a";
-    ctx.fillRect(x - 9, y - 3, 10, 2);
+    ctx.beginPath(); ctx.ellipse(x, y + 11, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+    blit(ctx, dogSprite(Math.floor(t * 4)), x, y, 2);
   }
 }
 
@@ -716,55 +708,19 @@ function drawRipples(now: number): void {
 }
 
 /** A sleepwalker in a nightgown and nightcap, arms stretched out ahead. */
+/** A sleepwalker in a nightgown and nightcap, arms stretched out ahead. */
 function drawVillager(x: number, y: number, face: number, moving: boolean, t: number, outline: string | null): void {
-  const bob = moving ? Math.sin(t * 7) * 1.5 : 0;
-  const fx = Math.cos(face);
-  const fy = Math.sin(face);
+  const bob = moving ? Math.round(Math.sin(t * 7)) : 0;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.beginPath();
   ctx.ellipse(x, y + 13, 11, 4, 0, 0, Math.PI * 2);
   ctx.fill();
-  // arms
-  ctx.strokeStyle = "#ffe0bd";
-  ctx.lineWidth = 4;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x - 6, y - 2 + bob); ctx.lineTo(x - 6 + fx * 16, y - 2 + fy * 10 + bob);
-  ctx.moveTo(x + 6, y - 2 + bob); ctx.lineTo(x + 6 + fx * 16, y - 2 + fy * 10 + bob);
-  ctx.stroke();
-  // nightgown
-  ctx.fillStyle = "#d9d4f2";
-  ctx.beginPath();
-  ctx.moveTo(x - 9, y - 6 + bob);
-  ctx.lineTo(x + 9, y - 6 + bob);
-  ctx.lineTo(x + 12, y + 12);
-  ctx.lineTo(x - 12, y + 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#ffe0bd";
-  circle(x, y - 10 + bob, 7);
-  // closed eyes
-  ctx.strokeStyle = "#3a2a20";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(x - 4, y - 10 + bob); ctx.lineTo(x - 1, y - 10 + bob);
-  ctx.moveTo(x + 1, y - 10 + bob); ctx.lineTo(x + 4, y - 10 + bob);
-  ctx.stroke();
-  // nightcap
-  ctx.fillStyle = "#6f7fd6";
-  ctx.beginPath();
-  ctx.moveTo(x - 7, y - 13 + bob);
-  ctx.lineTo(x + 7, y - 13 + bob);
-  ctx.lineTo(x + 13, y - 22 + bob);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#fff";
-  circle(x + 13, y - 22 + bob, 2.5);
+  blit(ctx, villagerSprite(moving ? Math.floor(t * 4) : 0), x, y - 3 + bob, 2, Math.cos(face) < 0);
   // snoring z
   const zt = (t * 0.6) % 1;
   ctx.globalAlpha = 1 - zt;
   ctx.fillStyle = "#e8ecff";
-  ctx.font = "bold 10px system-ui";
+  ctx.font = "bold 10px ui-monospace, monospace";
   ctx.textAlign = "center";
   ctx.fillText("z", x + 12 + zt * 6, y - 26 - zt * 12);
   ctx.globalAlpha = 1;
@@ -781,34 +737,11 @@ function drawProp(x: number, y: number, kind: DisguiseKind, wobble: number, outl
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(wobble);
-  if (kind === "bale") {
-    ctx.fillStyle = "#e3c25a";
-    roundRect(-17, -12, 34, 24, 4);
-    ctx.fill();
-    ctx.strokeStyle = "#b8932e";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-6, -12); ctx.lineTo(-6, 12);
-    ctx.moveTo(6, -12); ctx.lineTo(6, 12);
-    ctx.stroke();
-  } else if (kind === "barrel") {
-    ctx.fillStyle = "#8a5a2b";
-    roundRect(-12, -15, 24, 30, 6);
-    ctx.fill();
-    ctx.strokeStyle = "#4a3018";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-12, -6); ctx.lineTo(12, -6);
-    ctx.moveTo(-12, 6); ctx.lineTo(12, 6);
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = "#e8761d";
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 15, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#3f7a2a";
-    ctx.fillRect(-2, -14, 4, 6);
-  }
+  ctx.fillStyle = "rgba(0,0,0,0.22)";
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 15, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  blit(ctx, propSprite(kind), 0, 0, 2);
   if (outline) {
     ctx.strokeStyle = outline;
     ctx.lineWidth = 3;
@@ -832,42 +765,33 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
     else drawProp(pos.x, pos.y, p.disguise, wobble, outline);
     return;
   }
-  // body
+  // body: a pixel-art farmer, walking when moving, facing left or right
   ctx.globalAlpha = p.caught ? 0.4 : 1;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.beginPath();
   ctx.ellipse(pos.x, pos.y + 13, 12, 5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = p.color;
-  circle(pos.x, pos.y, 14);
-  ctx.fillStyle = "#ffe0bd";
-  circle(pos.x, pos.y - 4, 7);
-  // facing marker
-  ctx.fillStyle = "#222";
-  circle(pos.x + Math.cos(p.face) * 4, pos.y - 4 + Math.sin(p.face) * 3, 2);
-  if (p.role === "raider") {
-    ctx.fillStyle = "#222";
-    ctx.fillRect(pos.x - 7, pos.y - 7, 14, 3); // bandit mask
-  }
-  if (p.role === "farmer") {
-    // straw hat
-    ctx.fillStyle = "#e8cf72";
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y - 10, 11, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (p.carrying > 0) {
-    ctx.fillStyle = "#ffd76a";
-    for (let i = 0; i < p.carrying; i++) circle(pos.x - 8 + i * 8, pos.y - 22, 4);
-  }
-  ctx.globalAlpha = 1;
   if (isMe) {
-    ctx.strokeStyle = "#fff";
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
+    ctx.ellipse(pos.x, pos.y + 13, 15, 6, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
+  const look = p.role === "farmer" ? "farmer" : p.role === "raider" ? "raider" : "none";
+  const frame = p.moving && !p.stuck && !p.caught ? Math.floor(t * 9) : 0;
+  blit(ctx, playerSprite(p.color, look, frame), pos.x, pos.y - 3, 2, Math.cos(p.face) < -0.05);
+  if (p.carrying > 0) {
+    // a loot sack per stolen crop
+    for (let i = 0; i < p.carrying; i++) {
+      const lx = pos.x - 9 + i * 9;
+      ctx.fillStyle = "#3a2414";
+      ctx.fillRect(lx - 4, pos.y - 30, 8, 7);
+      ctx.fillStyle = "#ffd76a";
+      ctx.fillRect(lx - 3, pos.y - 29, 6, 5);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** Night: everything is dark except your own light, farmers' lanterns, and glowing things. */

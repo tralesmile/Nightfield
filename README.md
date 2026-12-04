@@ -72,6 +72,7 @@ node scripts/shield-test.mjs   # beginner shield, over two nights (same server a
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - Dawn shows the best steal and the best catch.
+- **Pixel art:** every sprite (farmers with walk frames and hats or masks, crops at three growth stages and ripe, props, market stalls, trees, sleepwalkers, the guard dog, grass, path and soil tiles) is drawn in code from small letter grids onto offscreen canvases and scaled up without smoothing. No image files.
 - Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
 
 ## Balance
@@ -97,7 +98,8 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 ```
 src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
-src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects)
+src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects),
+              sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames)
 public/       index.html, style.css (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
 scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
@@ -107,5 +109,5 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Pixel-art sprites, day/night transitions, home screen and public villages
+- Day/night transitions, home screen and public villages
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)
