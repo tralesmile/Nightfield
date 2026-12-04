@@ -24,6 +24,9 @@ const TIME_SCALE = FAST ? FAST_DIVISOR : 1;
 const DAY_SECONDS = Number(process.env.DAY_S) || PHASE_SECONDS.day / TIME_SCALE;
 const NIGHT_SECONDS = Number(process.env.NIGHT_S) || PHASE_SECONDS.night / TIME_SCALE;
 const BOTS = process.env.BOTS !== "0";
+/** Villages with fewer humans than this get bots at night (at least two raiders and two farmers). */
+const BOT_FILL_UNTIL = 6;
+const BOT_FARMER_SIGHT = 170;
 const FIRST_COINS = Number(process.env.START_COINS) || START_COINS; // test setting
 const RAIN_SETTING = process.env.RAIN; // test setting: "1" always rains, "0" never
 const TICK_MS = 50;
@@ -809,11 +812,14 @@ export class Room {
       // one secret ghost among the farmers, and no bots
       this.ghostId = order[0].id;
     } else {
-      if (BOTS && humans.length < 2) this.addBot();
-      if (BOTS && humans.length < 4) this.addBot();
       // raiders: about a third of the humans, longest-waiting first
       const raiderCount = humans.length >= 3 ? Math.floor(humans.length / 3) : humans.length === 2 ? 1 : 0;
       raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
+      // small villages are filled with bots so every night has at least two raiders and two farmers
+      if (BOTS && humans.length < BOT_FILL_UNTIL) {
+        for (let i = raiderCount; i < 2; i++) this.addBot("raider");
+        for (let i = humans.length - raiderCount; i < 2; i++) this.addBot("farmer");
+      }
     }
 
     // Pet Chase: no sleepwalkers, but some animals get out of their pens
@@ -836,6 +842,14 @@ export class Room {
       p.catchCooldown = 0;
       p.stuck = 0;
       p.botStyle = Math.random() < 0.5 ? "villager" : "prop";
+      if (p.bot && p.role === "farmer") {
+        // a bot farmer starts its patrol next to a random farm
+        const r = plotRect(Math.floor(Math.random() * MAX_PLAYERS));
+        p.x = r.x + Math.random() * r.w;
+        p.y = r.y + r.h + 30;
+        p.botGoal = null;
+        continue;
+      }
       if (p.bot || raiders.has(p.id)) {
         p.role = "raider";
         p.lastRaidNight = this.night;
@@ -1014,12 +1028,14 @@ export class Room {
 
   // ---------- bots (fill nights when few humans play) ----------
 
-  private addBot(): void {
-    const names = ["Crow", "Fox", "Weasel", "Badger", "Magpie", "Rat"];
+  private addBot(role: "raider" | "farmer" = "raider"): void {
+    const names = role === "raider" ? ["Crow", "Fox", "Weasel", "Badger", "Magpie", "Rat"] : ["Old Tom", "Granny Mae", "Uncle Bo", "Aunt Ivy", "Farmer Jo"];
+    const taken = new Set([...this.players.values()].map((p) => p.name));
+    const name = names.map((n) => `${n} (bot)`).find((n) => !taken.has(n)) ?? `${names[0]} ${nextId} (bot)`;
     const id = `b${nextId++}`;
     const bot: Player = {
-      id, token: "", name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
-      x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
+      id, token: "", name, color: role === "raider" ? "#6b6b6b" : "#8a6a3a",
+      x: 60, y: 200, dx: 0, dy: 0, face: 0, role, disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
       stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
@@ -1028,8 +1044,61 @@ export class Room {
     this.players.set(id, bot);
   }
 
+  /** A bot farmer patrols the farms, sweeping its lantern, and chases raiders it spots. */
+  private thinkBotFarmer(b: Player, dt: number): void {
+    b.botThink -= dt;
+    const steer = (tx: number, ty: number, speed: number) => {
+      const dx = tx - b.x, dy = ty - b.y, len = Math.hypot(dx, dy) || 1;
+      b.dx = (dx / len) * speed;
+      b.dy = (dy / len) * speed;
+      b.face = Math.atan2(dy, dx);
+    };
+    // a raider is spotted if it shows itself, carries loot, or stands in the lantern beam
+    let prey: Player | null = null;
+    let pd = BOT_FARMER_SIGHT;
+    for (const o of this.players.values()) {
+      if (o.role !== "raider" || o.caught) continue;
+      const d = Math.hypot(o.x - b.x, o.y - b.y);
+      const seen = inLantern(b, o) || (!o.disguise && d < BOT_FARMER_SIGHT * 0.7) || (o.carrying.length > 0 && d < BOT_FARMER_SIGHT);
+      if (seen && d < pd) { pd = d; prey = o; }
+    }
+    if (prey) {
+      b.botGoal = { x: prey.x, y: prey.y };
+      b.botFlee = 2.5; // keep looking where the raider was for a while
+      if (pd < CATCH_RANGE - 10) {
+        b.face = Math.atan2(prey.y - b.y, prey.x - b.x);
+        b.dx = b.dy = 0;
+        if (b.botThink <= 0) { b.botThink = 0.5; this.tryCatch(b); }
+        return;
+      }
+      return steer(prey.x, prey.y, 0.78);
+    }
+    if (b.botFlee > 0) b.botFlee -= dt;
+    // patrol: walk to a spot by a farm with ripe crops (or anywhere), then stop and sweep the lantern
+    if (!b.botGoal || Math.hypot(b.botGoal.x - b.x, b.botGoal.y - b.y) < 12) {
+      if (b.botFlee <= 0 && b.botGoal) {
+        b.botFlee = 1.5 + Math.random() * 2; // pause here
+        b.dx = b.dy = 0;
+      }
+      if (b.botFlee > 0) {
+        b.dx = b.dy = 0;
+        b.face += dt * 1.6;
+        return;
+      }
+      const ripe = [...this.crops.entries()].filter(([, c]) => c.growth >= CROPS[c.type].grow && !c.withered);
+      if (ripe.length && Math.random() < 0.7) {
+        const [key] = ripe[Math.floor(Math.random() * ripe.length)];
+        const [plotS, tileS] = key.split(":");
+        const c = tileCenter(Number(plotS), Number(tileS));
+        b.botGoal = { x: c.x + (Math.random() - 0.5) * 120, y: c.y + (Math.random() < 0.5 ? -90 : 90) };
+      } else b.botGoal = randomWaypoint();
+    }
+    steer(b.botGoal.x, b.botGoal.y, 0.55);
+  }
+
   private thinkBot(b: Player, dt: number): void {
     if (this.phase !== "night" || b.caught) { b.dx = b.dy = 0; return; }
+    if (b.role === "farmer") return this.thinkBotFarmer(b, dt);
     const farmers = [...this.players.values()].filter((o) => o.role === "farmer");
     let foe: Player | null = null;
     let fd = Infinity;

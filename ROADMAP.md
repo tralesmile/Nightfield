@@ -53,7 +53,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] First-game tutorial: short steps for the first day and an explanation before the first night
 - [x] Background music for day and night, generated with Web Audio, following the mute button
 - [x] Spectator view for caught raiders: follow other players until dawn instead of waiting
-- [ ] Bots fill small villages so two friends still get a full night (bots leave when real players join)
+- [x] Bots fill small villages so two friends still get a full night (bots leave when real players join)
 - [ ] Hosting walkthrough: a step-by-step guide to put the game online (partly: needs the user to create the hosting account and deploy)
 
 ## Final polish

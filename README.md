@@ -20,7 +20,7 @@ Open http://localhost:3000. The home screen has **Quick play** (puts you in the 
 
 **Install it like an app:** Nightfield is an installable web app (PWA). On Android and desktop Chrome or Edge, the home screen shows **Install on this device**; on iPhone and iPad tap Share, then Add to Home Screen. It opens full screen with its own icon. Installing needs HTTPS (or localhost). The icons are pixel art drawn by `node scripts/make-icons.mjs` (no image tools needed), and the pixel font in `public/fonts/` is built from hand-drawn 5x7 glyphs by `node scripts/make-font.mjs` (no font tools or downloads). On phones the game works in portrait and landscape: a floating joystick on the left, big action buttons on the right, and the layout keeps clear of notches.
 
-Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (phase seconds), `BOTS=0` (no bot raiders).
+Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (phase seconds), `BOTS=0` (no bots).
 
 ```bash
 FAST=1 DAY_S=75 NIGHT_S=40 BOTS=0 npm start &
@@ -40,6 +40,10 @@ URL_BASE=ws://localhost:3001 node scripts/haunted-test.mjs
 # Pet Chase (two players: animal disguises, pens, a real animal grabbed by mistake, a catch):
 FAST=1 DAY_S=14 NIGHT_S=40 BOTS=0 NIGHT_MODE=pets PORT=3002 npm start &
 URL_BASE=ws://localhost:3002 node scripts/pets-test.mjs
+
+# Bots fill small villages (two friends, a bot raider and a bot farmer):
+FAST=1 DAY_S=6 NIGHT_S=40 NIGHT_MODE=raid PORT=3003 npm start &
+URL_BASE=ws://localhost:3003 node scripts/bots-test.mjs
 ```
 
 `NIGHT_MODE=raid|haunted|pets` plays that night mode every night instead of the rotation, and `VOTE_S` sets the length of the dawn vote (test settings).
@@ -152,7 +156,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 - Farmers can only catch a disguised raider who is inside their lantern cone. A catch returns the stolen crops and pays a 50-coin bounty.
 - A farm can lose at most 25% of its ripe crops per night (at least 1).
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
-- With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
+- **Bots fill small villages:** with fewer than 6 players, bots join each raid or Pet Chase night so there are always at least two raiders and two farmers. Bot raiders sneak and steal; bot farmers ("Old Tom (bot)" and friends) patrol the farms, sweep their lanterns and chase raiders they spot. Bots leave at dawn, and as more people join, fewer bots come the next night.
 - **Night modes:** nights 1 and 2 are raids; every third night is special, taking turns: **Haunted Harvest** (night 3, 9, 15...) and **Pet Chase** (night 6, 12...). Haunted Harvest needs 3 connected players; with fewer it becomes a Pet Chase. The top bar names the mode.
 - **Haunted Harvest:** no raiders and no bots. One player (whoever has waited longest) is secretly the **ghost**: everyone else sees a normal farmer. The ghost acts next to crops on other farms to **wither** them (6 a night, one every 10 seconds, the same per-farm cap of 25% of its crops, and the beginner shield applies). Everyone sees the green puff and hears the wail, and the owner is told. Just after a wither the ghost **glows green** for 4 seconds, but only to farmers whose lantern is on them. Dawn becomes a 30-second **vote** (20 in FAST mode): the player with the most votes (at least 2, no tie) is exorcised. If that is the ghost, the curse lifts and every withered crop grows back, and each farmer who voted for the ghost gets 40 coins and 25 XP. Otherwise the ghost is revealed and slips away with 20 coins per withered crop. Withered crops grow no more and are worth nothing; their owner clears them by day.
 - **Pet Chase:** chickens, pigs and sheep live in two fenced pens (one left of the village, one right). On a Pet Chase night 5 of the 14 animals get out and wander the fields, there are no sleepwalkers, and raiders start inside a pen already **disguised as an animal** (Q or the Animal button takes it off or puts a random one on). Disguised raiders move at animal speed (55) without wobbling. Stolen crops count as soon as the raider gets back into **either pen** (or the forest). Farmers catch as usual with the lantern, and grabbing a real animal costs 2.5 seconds. At dawn the animals walk home.
@@ -195,7 +199,7 @@ src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound ef
               touch.ts (virtual joystick)
 public/       index.html, style.css, manifest.webmanifest, sw.js (service worker), icons/ (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
-scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, haunted-test.mjs, pets-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
+scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, haunted-test.mjs, pets-test.mjs, bots-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.
