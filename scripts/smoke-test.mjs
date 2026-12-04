@@ -95,6 +95,10 @@ const raider = [a, b].find((c) => c.me().role === "raider");
 const farmer = [a, b].find((c) => c.me().role === "farmer");
 check(!!raider && !!farmer, "one raider and one farmer among 2 humans");
 check(raider.me().x < FOREST_W, "raider starts in the forest");
+check(a.state.villagers.length === 12, `12 sleepwalking villagers at night (${a.state.villagers.length})`);
+const v0 = JSON.stringify(a.state.villagers);
+await sleep(1200);
+check(JSON.stringify(a.state.villagers) !== v0, "villagers wander");
 
 // raider steals one ripe crop from the farmer
 const victimPlot = farmer.me().plot;
@@ -106,8 +110,11 @@ raider.send({ t: "act" });
 await sleep(300);
 check(raider.me().carrying === 1, "raider is carrying a stolen crop");
 
-// disguise check: disguise toggles on
-raider.send({ t: "disguise" });
+// villager disguise, then switch to a prop disguise
+raider.send({ t: "disguise", kind: "villager" });
+await sleep(250);
+check(raider.me().disguise === "villager", "raider can act like a sleepwalking villager");
+raider.send({ t: "disguise", kind: "prop" });
 await sleep(250);
 check(raider.me().disguise !== null, `raider disguised as a ${raider.me().disguise}`);
 // The farmer must light the disguised raider with the lantern before the catch works.

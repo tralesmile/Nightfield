@@ -6,10 +6,11 @@ import {
   MARKET, inLantern, MAX_BALES, MAX_CARRY, MAX_PLAYERS, MOONLIGHT_BONUS,
   MUTATION_CHANCE, MUTATION_MULT, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
-  WORLD_W, plotRect, staticProps, tileCenter, type PropKind,
+  WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
+  WRONG_CATCH_COOLDOWN, type DisguiseKind,
 } from "../shared/config.js";
 import type {
-  ClientMsg, CropView, Item, Phase, PlayerView, PropView, Role, ServerMsg,
+  ClientMsg, CropView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
 
@@ -32,7 +33,7 @@ interface Player {
   dy: number;
   face: number;
   role: Role;
-  disguise: PropKind | null;
+  disguise: DisguiseKind | null;
   carrying: Item[];
   caught: boolean;
   coins: number;
@@ -45,7 +46,20 @@ interface Player {
   nightStolen: number;
   nightCatches: number;
   botThink: number;
+  botStyle: "prop" | "villager";
+  catchCooldown: number;
 }
+
+interface Villager {
+  x: number;
+  y: number;
+  face: number;
+  target: { x: number; y: number };
+  pause: number;
+}
+
+const WAYPOINTS = villagerWaypoints();
+const randomWaypoint = () => WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
 
 interface Crop {
   type: number;
@@ -66,6 +80,7 @@ export class Room {
   private timeLeft = DAY_SECONDS;
   private night = 0;
   private stealLeft = new Map<number, number>();
+  private villagers: Villager[] = [];
   private timer: NodeJS.Timeout;
   private tickCount = 0;
 
@@ -97,7 +112,8 @@ export class Room {
       id, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
       carrying: [], caught: false, coins: START_COINS, inv: [], seed: 0, plot, bot: false, socket,
-      lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0,
+      lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
+      catchCooldown: 0,
     };
     this.players.set(id, p);
     send(socket, { t: "welcome", id, room: this.code });
@@ -142,7 +158,10 @@ export class Room {
         break;
       case "disguise":
         if (this.phase === "night" && p.role === "raider" && !p.caught) {
-          p.disguise = p.disguise ? null : PROP_KINDS[Math.floor(Math.random() * PROP_KINDS.length)];
+          const want = msg.kind === "villager" ? "villager" : "prop";
+          const has = p.disguise === "villager" ? "villager" : p.disguise ? "prop" : null;
+          if (has === want) p.disguise = null;
+          else p.disguise = want === "villager" ? "villager" : PROP_KINDS[Math.floor(Math.random() * PROP_KINDS.length)];
         }
         break;
       case "seed":
@@ -237,6 +256,7 @@ export class Room {
   }
 
   private tryCatch(p: Player): void {
+    if (p.catchCooldown > 0) return this.tell(p, "Still apologising to that villager...");
     let best: Player | null = null;
     let bestD = Infinity;
     for (const o of this.players.values()) {
@@ -246,6 +266,15 @@ export class Room {
       if (o.disguise && !inLantern(p, o)) continue; // a disguised raider must be lit up first
       best = o;
       bestD = d;
+    }
+    // grabbing a real sleepwalker by mistake costs time
+    for (const v of this.villagers) {
+      const d = Math.hypot(v.x - p.x, v.y - p.y);
+      if (d < CATCH_RANGE && d < bestD && inLantern(p, v)) {
+        p.catchCooldown = WRONG_CATCH_COOLDOWN;
+        v.pause = 1.5;
+        return this.tell(p, "Just a sleepwalking villager! They wake up grumpy. Wait a moment.");
+      }
     }
     if (!best) return;
     best.caught = true;
@@ -274,7 +303,10 @@ export class Room {
       if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE);
     }
 
+    if (this.phase === "night") this.moveVillagers(dt);
+
     for (const p of this.players.values()) {
+      if (p.catchCooldown > 0) p.catchCooldown -= dt;
       if (p.bot) this.thinkBot(p, dt);
       this.move(p, dt);
       if (this.phase === "night" && p.role === "raider" && !p.caught && p.x < FOREST_W && p.carrying.length) {
@@ -291,9 +323,27 @@ export class Room {
 
   private move(p: Player, dt: number): void {
     if (p.caught) return;
-    const speed = p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
+    const speed = p.disguise === "villager" ? VILLAGER_SPEED : p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
     p.x = clamp(p.x + p.dx * speed * dt, PLAYER_RADIUS, WORLD_W - PLAYER_RADIUS);
     p.y = clamp(p.y + p.dy * speed * dt, PLAYER_RADIUS, WORLD_H - PLAYER_RADIUS);
+  }
+
+  private moveVillagers(dt: number): void {
+    for (const v of this.villagers) {
+      if (v.pause > 0) { v.pause -= dt; continue; }
+      const dx = v.target.x - v.x;
+      const dy = v.target.y - v.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 4) {
+        v.target = randomWaypoint();
+        v.pause = 0.5 + Math.random() * 3;
+        continue;
+      }
+      v.face = Math.atan2(dy, dx);
+      const step = Math.min(d, VILLAGER_SPEED * dt);
+      v.x += (dx / d) * step;
+      v.y += (dy / d) * step;
+    }
   }
 
   private nextPhase(): void {
@@ -315,12 +365,19 @@ export class Room {
     const order = [...humans].sort((a, b) => a.lastRaidNight - b.lastRaidNight || Math.random() - 0.5);
     const raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
 
+    this.villagers = Array.from({ length: VILLAGER_COUNT }, () => {
+      const at = randomWaypoint();
+      return { x: at.x, y: at.y, face: Math.random() * 6.28, target: randomWaypoint(), pause: Math.random() * 2 };
+    });
+
     for (const p of this.players.values()) {
       p.nightStolen = 0;
       p.nightCatches = 0;
       p.caught = false;
       p.disguise = null;
       p.carrying = [];
+      p.catchCooldown = 0;
+      p.botStyle = Math.random() < 0.5 ? "villager" : "prop";
       if (p.bot || raiders.has(p.id)) {
         p.role = "raider";
         p.lastRaidNight = this.night;
@@ -334,7 +391,7 @@ export class Room {
       }
       if (!p.bot) {
         this.tell(p, p.role === "raider"
-          ? "You are a RAIDER. Sneak in, steal ripe crops, carry them to the forest."
+          ? "You are a RAIDER. Hide as a prop (Q) or walk like a sleepwalker (V), steal ripe crops, run to the forest."
           : "You are a FARMER. Use your lantern to spot raiders and catch them.", true);
       }
     }
@@ -353,6 +410,7 @@ export class Room {
   private startDawn(): void {
     this.phase = "dawn";
     this.timeLeft = PHASE_SECONDS.dawn; // dawn is short in every mode
+    this.villagers = [];
     const all = [...this.players.values()];
     const thief = all.reduce<Player | null>((b, p) => (p.nightStolen > (b?.nightStolen ?? 0) ? p : b), null);
     const catcher = all.reduce<Player | null>((b, p) => (p.nightCatches > (b?.nightCatches ?? 0) ? p : b), null);
@@ -391,7 +449,7 @@ export class Room {
       id, name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
-      nightCatches: 0, botThink: 0,
+      nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
     };
     this.players.set(id, bot);
   }
@@ -403,12 +461,17 @@ export class Room {
     const near = [...this.players.values()].some(
       (o) => o.role === "farmer" && Math.hypot(o.x - b.x, o.y - b.y) < 130,
     );
-    if (near && b.carrying.length === 0) {
-      if (!b.disguise) b.disguise = PROP_KINDS[Math.floor(Math.random() * 3)];
-      b.dx = b.dy = 0;
-      return;
+    if (b.botStyle === "villager" && b.carrying.length === 0) {
+      // shuffle along like a sleepwalker until there is something to grab
+      b.disguise = "villager";
+    } else {
+      if (near && b.carrying.length === 0) {
+        if (!b.disguise) b.disguise = PROP_KINDS[Math.floor(Math.random() * 3)];
+        b.dx = b.dy = 0;
+        return;
+      }
+      if (b.disguise && !near) b.disguise = null;
     }
-    if (b.disguise && !near) b.disguise = null;
     let target: { x: number; y: number } | null = null;
     if (b.carrying.length >= 2 || (b.carrying.length > 0 && this.timeLeft < 20)) {
       target = { x: 30, y: b.y };
@@ -476,9 +539,12 @@ export class Room {
       // a mutation only shows once the crop is ripe
       crops.push([plot, tile, crop.type, progress, crop.mut && progress >= 100 ? 1 : 0]);
     }
+    const villagers: VillagerView[] = this.villagers.map((v) => [
+      Math.round(v.x), Math.round(v.y), Math.round(v.face * 100), v.pause > 0 ? 0 : 1,
+    ]);
     const base = {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
-      night: this.night, players, crops, props: this.props,
+      night: this.night, players, crops, props: this.props, villagers,
     };
     for (const p of this.players.values()) {
       if (!p.socket) continue;

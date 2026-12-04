@@ -1,6 +1,6 @@
 // Messages between client and server (JSON over WebSocket).
 
-import type { PropKind } from "./config.js";
+import type { DisguiseKind, PropKind } from "./config.js";
 
 export type Phase = "day" | "night" | "dawn";
 export type Role = "none" | "farmer" | "raider";
@@ -20,7 +20,7 @@ export interface PlayerView {
   y: number;
   face: number; // radians
   role: Role;
-  disguise: PropKind | null;
+  disguise: DisguiseKind | null;
   moving: boolean;
   carrying: number;
   caught: boolean;
@@ -30,6 +30,9 @@ export interface PlayerView {
 
 /** [plot, tile, cropIndex, progress 0-100, mutated 0/1] */
 export type CropView = [number, number, number, number, number];
+
+/** [x, y, face*100, moving 0/1] */
+export type VillagerView = [number, number, number, number];
 
 export interface PropView { x: number; y: number; kind: PropKind; owner: string | null }
 
@@ -50,6 +53,7 @@ export type ServerMsg =
       players: PlayerView[];
       crops: CropView[];
       props: PropView[];
+      villagers: VillagerView[];
       me: MeView;
     }
   | { t: "chat"; from: string; color: string; text: string }
@@ -59,7 +63,7 @@ export type ClientMsg =
   | { t: "join"; name: string }
   | { t: "input"; dx: number; dy: number }
   | { t: "act" }
-  | { t: "disguise" }
+  | { t: "disguise"; kind?: "prop" | "villager" }
   | { t: "seed"; i: number }
   | { t: "bale" }
   | { t: "chat"; text: string };

@@ -81,6 +81,26 @@ export const SHOP = { x: 980, y: 520 };
 
 export type PropKind = "bale" | "barrel" | "pumpkin";
 export const PROP_KINDS: PropKind[] = ["bale", "barrel", "pumpkin"];
+/** What a raider can look like: a prop, or a sleepwalking villager. */
+export type DisguiseKind = PropKind | "villager";
+
+// Sleepwalking villagers wander the village at night; raiders can blend in with them.
+export const VILLAGER_COUNT = 12;
+export const VILLAGER_SPEED = 60; // also the speed of a raider disguised as a villager
+export const WRONG_CATCH_COOLDOWN = 2.5; // seconds a farmer must wait after grabbing a real villager
+
+/** Points villagers walk between: along the village path and in the gaps between plots. */
+export function villagerWaypoints(): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  for (let x = 180; x <= 1540; x += 136) {
+    pts.push({ x, y: 495 }, { x: x + 60, y: 545 });
+  }
+  for (const x of [220, 540, 860, 1180, 1520]) {
+    for (const y of [140, 230, 330, 700, 820, 920]) pts.push({ x, y });
+  }
+  for (let x = 380; x <= 1400; x += 320) pts.push({ x, y: 300 }, { x, y: 750 });
+  return pts;
+}
 
 /** Fixed decoration props: also the shapes raiders can disguise as. */
 export function staticProps(): { x: number; y: number; kind: PropKind }[] {

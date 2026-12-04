@@ -6,7 +6,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 
 ## Milestone 2: make it fun
 
-- [ ] Villager NPCs: 10 to 14 sleepwalking villagers at night (wandering along the path and between plots) that raiders can blend in with; raiders get an "act like a villager" disguise option
+- [x] Villager NPCs: 10 to 14 sleepwalking villagers at night (wandering along the path and between plots) that raiders can blend in with; raiders get an "act like a villager" disguise option
 - [ ] Traps bought at the shop by day: bear trap (stops a raider 3 seconds), noise chime (pings the plot owner's screen when a raider passes)
 - [ ] Guard dog item: barks (on-screen ripple + sound) when a raider comes within range of your plot
 - [ ] Crop mutations: add Frozen (x3) and Glowing (x5) alongside Golden, with a collection book panel listing every crop and mutation found

@@ -3,7 +3,7 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type PropKind,
+  type DisguiseKind,
 } from "../shared/config.js";
 import type { ClientMsg, PlayerView, ServerMsg } from "../shared/types.js";
 
@@ -126,6 +126,7 @@ function updateHud(): void {
     $("inv").textContent = `Basket: ${inv.length} crops, worth ${total}c${golden ? ` (${golden} golden)` : ""}. Sell at the market.`;
   }
   $("btn-disguise").style.display = me?.role === "raider" ? "" : "none";
+  $("btn-villager").style.display = me?.role === "raider" ? "" : "none";
   $("btn-bale").style.display = state.phase === "day" ? "" : "none";
 }
 
@@ -200,7 +201,8 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.repeat) return;
   if (k === "e" || k === " ") send({ t: "act" });
-  if (k === "q") send({ t: "disguise" });
+  if (k === "q") send({ t: "disguise", kind: "prop" });
+  if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
   if (k >= "1" && k <= "5") send({ t: "seed", i: Number(k) - 1 });
 });
@@ -212,7 +214,8 @@ canvas.addEventListener("pointerdown", (e) => {
   tapTarget = screenToWorld(e.clientX, e.clientY);
 });
 $("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "act" }); });
-$("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise" }); });
+$("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "prop" }); });
+$("btn-villager").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "villager" }); });
 $("btn-bale").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "bale" }); });
 
 function screenToWorld(sx: number, sy: number): { x: number; y: number } {
@@ -294,7 +297,7 @@ function draw(t: number): void {
   if (state && me) drawLabels(me);
 }
 
-function lerpPos(p: PlayerView): { x: number; y: number } {
+function lerpPos(p: { id: string; x: number; y: number }): { x: number; y: number } {
   const s = smooth.get(p.id);
   if (!s) {
     const n = { x: p.x, y: p.y };
@@ -392,6 +395,12 @@ function drawWorld(t: number): void {
   // props
   for (const pr of state.props) drawProp(pr.x, pr.y, pr.kind, 0, null);
 
+  // sleepwalking villagers
+  state.villagers.forEach(([x, y, face, moving], i) => {
+    const pos = lerpPos({ id: `v${i}`, x, y });
+    drawVillager(pos.x, pos.y, face / 100, moving === 1, t + i * 0.7, null);
+  });
+
   // players
   const me = state.players.find((p) => p.id === myId);
   for (const p of state.players) drawPlayer(p, me, t);
@@ -416,7 +425,69 @@ function station(x: number, y: number, color: string, title: string, sub: string
   ctx.fillText(sub, x, y + 12);
 }
 
-function drawProp(x: number, y: number, kind: PropKind, wobble: number, outline: string | null): void {
+/** A sleepwalker in a nightgown and nightcap, arms stretched out ahead. */
+function drawVillager(x: number, y: number, face: number, moving: boolean, t: number, outline: string | null): void {
+  const bob = moving ? Math.sin(t * 7) * 1.5 : 0;
+  const fx = Math.cos(face);
+  const fy = Math.sin(face);
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 13, 11, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // arms
+  ctx.strokeStyle = "#ffe0bd";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y - 2 + bob); ctx.lineTo(x - 6 + fx * 16, y - 2 + fy * 10 + bob);
+  ctx.moveTo(x + 6, y - 2 + bob); ctx.lineTo(x + 6 + fx * 16, y - 2 + fy * 10 + bob);
+  ctx.stroke();
+  // nightgown
+  ctx.fillStyle = "#d9d4f2";
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y - 6 + bob);
+  ctx.lineTo(x + 9, y - 6 + bob);
+  ctx.lineTo(x + 12, y + 12);
+  ctx.lineTo(x - 12, y + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#ffe0bd";
+  circle(x, y - 10 + bob, 7);
+  // closed eyes
+  ctx.strokeStyle = "#3a2a20";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(x - 4, y - 10 + bob); ctx.lineTo(x - 1, y - 10 + bob);
+  ctx.moveTo(x + 1, y - 10 + bob); ctx.lineTo(x + 4, y - 10 + bob);
+  ctx.stroke();
+  // nightcap
+  ctx.fillStyle = "#6f7fd6";
+  ctx.beginPath();
+  ctx.moveTo(x - 7, y - 13 + bob);
+  ctx.lineTo(x + 7, y - 13 + bob);
+  ctx.lineTo(x + 13, y - 22 + bob);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  circle(x + 13, y - 22 + bob, 2.5);
+  // snoring z
+  const zt = (t * 0.6) % 1;
+  ctx.globalAlpha = 1 - zt;
+  ctx.fillStyle = "#e8ecff";
+  ctx.font = "bold 10px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("z", x + 12 + zt * 6, y - 26 - zt * 12);
+  ctx.globalAlpha = 1;
+  if (outline) {
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - 2, 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function drawProp(x: number, y: number, kind: DisguiseKind, wobble: number, outline: string | null): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(wobble);
@@ -467,7 +538,8 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
     let outline: string | null = null;
     if (isMe || ally) outline = "rgba(255,255,255,0.7)";
     else if (me?.role === "farmer" && inLantern(me, p)) outline = "#ff4d4d";
-    drawProp(pos.x, pos.y, p.disguise, wobble, outline);
+    if (p.disguise === "villager") drawVillager(pos.x, pos.y, p.face, p.moving, t, outline);
+    else drawProp(pos.x, pos.y, p.disguise, wobble, outline);
     return;
   }
   // body
