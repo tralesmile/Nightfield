@@ -33,6 +33,18 @@ let dpr = 1;
 /** Short-lived ripples from barks, chimes and traps. */
 const ripples: { kind: string; x: number; y: number; t0: number }[] = [];
 
+// ---------- server address ----------
+// The web build talks to the server it was loaded from. App builds (Capacitor, Electron) load the page
+// from local files, so they name the game server in <meta name="nightfield-server" content="https://...">.
+const SERVER = (document.querySelector<HTMLMetaElement>('meta[name="nightfield-server"]')?.content ?? "").trim().replace(/\/+$/, "");
+const inApp = !!SERVER;
+const api = (path: string) => `${SERVER}${path}`;
+function wsUrl(room: string): string {
+  const base = SERVER ? new URL(SERVER) : location;
+  const proto = base.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${base.host}/ws?room=${room}`;
+}
+
 // ---------- join screen ----------
 
 const params = new URLSearchParams(location.search);
@@ -57,14 +69,14 @@ if (inDiscord) {
 }
 // Installable web app (PWA): a service worker plus an "Install" button where the browser offers one.
 // Not inside Discord's iframe, where installing makes no sense.
-if (!inDiscord && "serviceWorker" in navigator && isSecureContext) {
+if (!inDiscord && !inApp && "serviceWorker" in navigator && isSecureContext) {
   navigator.serviceWorker.register("sw.js").catch(() => { /* still playable without it */ });
 }
 let installPrompt: (Event & { prompt(): Promise<void> }) | null = null;
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installPrompt = e as typeof installPrompt;
-  if (!inDiscord) $("install").hidden = false;
+  if (!inDiscord && !inApp) $("install").hidden = false;
 });
 $("install").addEventListener("click", async () => {
   if (!installPrompt) return;
@@ -75,7 +87,7 @@ $("install").addEventListener("click", async () => {
 window.addEventListener("appinstalled", () => { $("install").hidden = true; });
 // iPhone and iPad have no install prompt: explain the Share menu instead
 const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone;
-if (!inDiscord && !standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+if (!inDiscord && !inApp && !standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
   $("install").hidden = false;
   $("install").addEventListener("click", () => { $("error").textContent = "To install: tap Share, then Add to Home Screen."; });
 }
@@ -95,7 +107,7 @@ async function quickPlay(): Promise<void> {
   if (joined) return;
   let code = publicPick();
   try {
-    code = ((await (await fetch("/api/quickplay", { cache: "no-store" })).json()) as { code: string }).code;
+    code = ((await (await fetch(api("/api/quickplay"), { cache: "no-store" })).json()) as { code: string }).code;
   } catch { /* use the list */ }
   quickTries++;
   start(code);
@@ -117,7 +129,7 @@ function publicPick(): string {
 async function refreshPublics(): Promise<void> {
   if (myId) return;
   try {
-    const res = await fetch("/api/rooms", { cache: "no-store" });
+    const res = await fetch(api("/api/rooms"), { cache: "no-store" });
     publics = ((await res.json()) as { rooms: PublicRoom[] }).rooms;
   } catch {
     $("publics").innerHTML = `<p class="hint">Cannot reach the server.</p>`;
@@ -184,8 +196,7 @@ function start(code: string): void {
 function connect(): void {
   if (!joined) return;
   const { name, room } = joined;
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const sock = new WebSocket(`${proto}://${location.host}/ws?room=${room}`);
+  const sock = new WebSocket(wsUrl(room));
   ws = sock;
   sock.onopen = () => send({ t: "join", name, token: loadToken() });
   sock.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as ServerMsg);
@@ -481,7 +492,8 @@ function addChat(from: string, color: string, text: string): void {
 }
 
 $("share").addEventListener("click", async () => {
-  const url = location.href;
+  // in an app the page lives on the device, so invite friends to the web version of the same village
+  const url = inApp && joined ? `${SERVER}/?room=${encodeURIComponent(joined.room)}` : location.href;
   try {
     await navigator.clipboard.writeText(url);
     toast("Invite link copied!");

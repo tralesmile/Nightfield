@@ -5,3 +5,6 @@ public/js/
 .DS_Store
 data/
 .env
+mobile/www/
+desktop/www/
+desktop/dist/

@@ -2,10 +2,17 @@
 //   FAST=1 node dist/server/index.js   then   node scripts/smoke-test.mjs
 // Two simulated players plant, harvest, sell, then play one night (steal + catch).
 
-import { client, check, finish, log, sleep, waitFor } from "./lib.mjs";
+import { client, check, finish, log, sleep, waitFor, URL_BASE } from "./lib.mjs";
 import { tileCenter, plotRect, MARKET, SHOP, FOREST_W } from "../public/js/shared/config.js";
 
 const ROOM = "TEST" + Math.floor(Math.random() * 1000);
+
+// the phone and desktop apps load the page from local files and read the village list cross-origin
+const HTTP = URL_BASE.replace(/^ws/, "http");
+const roomsRes = await fetch(`${HTTP}/api/rooms`);
+check(roomsRes.headers.get("access-control-allow-origin") === "*", "the village list can be read by the app builds (CORS)");
+const mf = await fetch(`${HTTP}/manifest.webmanifest`);
+check(mf.ok && mf.headers.get("content-type").includes("manifest") && (await mf.json()).icons.length >= 3, "the web app manifest is served with its icons");
 
 const a = client("Ana", ROOM);
 const b = client("Boris", ROOM);

@@ -50,7 +50,9 @@ function quickPlayCode(): string {
 }
 
 function json(res: import("node:http").ServerResponse, body: unknown): void {
-  res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+  // the village list is public, and the phone and desktop apps load the page from local files,
+  // so any origin may read it (no cookies or credentials are involved)
+  res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" });
   res.end(JSON.stringify(body));
 }
 

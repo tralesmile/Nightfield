@@ -8,7 +8,10 @@
     "build": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json",
     "start": "node dist/server/index.js",
     "dev": "npm run build && npm start",
-    "fast": "npm run build && FAST=1 node dist/server/index.js"
+    "fast": "npm run build && FAST=1 node dist/server/index.js",
+    "icons": "node scripts/make-icons.mjs",
+    "build:mobile": "npm run build && node scripts/build-app.mjs mobile/www",
+    "cap:sync": "npm run build:mobile && npx cap sync"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

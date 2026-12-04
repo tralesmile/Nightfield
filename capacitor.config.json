@@ -1,0 +1,18 @@
+{
+  "appId": "io.github.tralesmile.nightfield",
+  "appName": "Nightfield",
+  "webDir": "mobile/www",
+  "backgroundColor": "#121826",
+  "android": {
+    "backgroundColor": "#121826",
+    "allowMixedContent": false
+  },
+  "ios": {
+    "backgroundColor": "#121826",
+    "contentInset": "never",
+    "scheme": "Nightfield"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

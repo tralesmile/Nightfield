@@ -67,6 +67,29 @@ Health check: `GET /health` returns `{"ok":true,"rooms":N}`.
 
 **Discord Activity:** the game also runs inside Discord voice channels (one shared village per activity). Setup steps, the entry page (`public/discord.html`) and how to add Discord's SDK for usernames are in [docs/DISCORD.md](docs/DISCORD.md).
 
+## Phone apps (Android and iOS with Capacitor)
+
+`capacitor.config.json` wraps the game as a native app with [Capacitor](https://capacitorjs.com). The app holds the page and art on the phone and plays in the villages on **your hosted server**, so host the game first (see Hosting it online) and use its https address. No store account is needed to build and run on your own phone; you need one only to publish.
+
+You need Node 20+, plus **Android Studio** for Android, or a Mac with **Xcode** for iOS.
+
+```bash
+npm install
+npm install --save-dev @capacitor/cli @capacitor/core @capacitor/android @capacitor/ios
+NIGHTFIELD_SERVER=https://your-game.example.com npm run build:mobile   # copies the client to mobile/www and points it at your server
+npx cap add android        # once: creates the android/ project (commit it)
+npx cap add ios            # once, on a Mac: creates the ios/ project (commit it)
+npx cap sync               # after every change to the game: copies mobile/www into the native projects
+npx cap open android       # build and run from Android Studio (or: npx cap run android)
+npx cap open ios           # build and run from Xcode
+```
+
+- App icons: use `public/icons/icon-512.png` (or the maskable one for Android) with Android Studio's Image Asset tool or Xcode's AppIcon set, or run `npx @capacitor/assets generate` with it copied to `assets/icon.png`.
+- The app id is `io.github.tralesmile.nightfield`; change `appId` in `capacitor.config.json` to your own reverse domain before publishing.
+- The server must be https (the app refuses plain http). For a quick test on your local network, set `NIGHTFIELD_SERVER=http://<your-ip>:3000` and add `"cleartext": true` under `server` in the config, and remove it again afterwards.
+- Invite links from the app point at the web version of the same village (`https://your-game.example.com/?room=CODE`), so friends without the app can join from a browser.
+- Publishing needs a Google Play developer account (one-off $25) or an Apple Developer Program membership ($99 a year).
+
 ## Controls
 
 | Action | Keyboard | Phone |
@@ -129,7 +152,7 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 
 ## Code layout
 
-`Dockerfile`, `render.yaml` and `fly.toml` are the deployment files (see Hosting).
+`Dockerfile`, `render.yaml` and `fly.toml` are the deployment files (see Hosting). `capacitor.config.json` and `scripts/build-app.mjs` make the phone apps.
 
 
 ```
