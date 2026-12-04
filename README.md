@@ -4,7 +4,7 @@
 
 By day you plant, harvest and sell crops on your own plot. At night about a third of the players become raiders who disguise themselves as hay bales, barrels and pumpkins and try to steal ripe crops. Everyone else is a farmer with a lantern: light up a disguised raider, then catch them.
 
-This is the first playable prototype (milestone 1 of the design doc).
+Every third night is a special mode: **Haunted Harvest** (a secret ghost withers crops and the village votes at dawn) or **Pet Chase** (raiders hide among the farm animals). It plays in any browser, installs to a phone's home screen, and has wrappers for Android, iOS (Capacitor) and desktop (Electron). Every item on the [roadmap](ROADMAP.md) is done.
 
 ## Run it
 
