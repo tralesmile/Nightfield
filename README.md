@@ -55,6 +55,7 @@ node scripts/gear-test.mjs
 ## Rules in this version
 
 - **Accounts without passwords:** the browser makes a random secret token, keeps it in localStorage and sends it when joining. Come back with the same browser and you get your farm back: crops, coins, seed pouch, basket, gear, hay bales and collection book, even in a different village (on a new plot there). One account plays in one village at a time; a second tab takes over from the first. Clearing site data or switching browsers starts a new farmer.
+- **Farmer level:** you earn XP for planting (1), harvesting (3), selling (1 per 10 coins), getting stolen crops back to the forest (8 each) and catching a raider (25). Level 2 needs 30 XP, then 90, 180, 300, 450 (15 × L × (L−1) in total). Levels unlock seeds (potato 1, corn 2, pumpkin 3, moonmelon 5) and prop disguises (hay bale and villager 1, barrel 2, pumpkin 4). Your level shows in the top bar (with an XP bar) and on your plot sign, and it is saved with your farm.
 - **Offline growth:** crops keep growing while you are away, for up to 8 hours of real time (sped up 6x in FAST mode, like the clock). When you come back you are told how many ripened.
 
 - **Seeds** come from the shop and go in your seed pouch (new farmers get 3 carrot seeds). The shop sells 3 of the 5 seeds at a time: carrots always, plus two picked at random where rarer seeds turn up less often (weights potato 5, corn 4, pumpkin 2, moonmelon 1). It restocks every 5 minutes (50 s in FAST mode).

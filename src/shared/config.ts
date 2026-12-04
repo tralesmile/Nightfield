@@ -46,6 +46,20 @@ export function rollMutation(r = Math.random()): number {
 
 /** Collection book key for a crop and mutation. */
 export const bookKey = (crop: number, mut: number) => `${crop}:${mut}`;
+// Farmer level: XP from farming, raiding and catching. Levels unlock seeds and disguises.
+export const XP = { plant: 1, harvest: 3, sellPer10: 1, steal: 8, catch: 25 } as const;
+/** Total XP needed to reach a level: 2 at 30, 3 at 90, 4 at 180, 5 at 300, 6 at 450... */
+export const xpForLevel = (level: number) => 15 * level * (level - 1);
+export function levelFromXp(xp: number): number {
+  let l = 1;
+  while (xpForLevel(l + 1) <= xp) l++;
+  return l;
+}
+/** Level needed to buy each seed (index = crop). */
+export const SEED_LEVELS = [1, 1, 2, 3, 5];
+/** Level needed for each disguise. */
+export const DISGUISE_LEVELS: Record<string, number> = { villager: 1, bale: 1, barrel: 2, pumpkin: 4 };
+
 /** Crops keep growing while their farmer is away, for at most this long (real time). */
 export const OFFLINE_GROWTH_CAP_H = 8;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more

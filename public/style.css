@@ -92,3 +92,9 @@ button:active { transform: translateY(1px); }
 #seeds button.empty { opacity: .55; }
 #top #btn-mute { background: #26314a; color: #fff; padding: 4px 8px; }
 @media (max-width: 400px) { #top { gap: 6px; padding: 6px 8px; font-size: 14px; } #top button { padding: 4px 7px; } }
+
+/* farmer level chip with an XP bar along its bottom */
+#level { position: relative; padding: 1px 7px 3px; border-radius: 8px; background: #26314a; font-size: 13px; overflow: hidden; }
+#level::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--xp, 0%); background: #7be37b; }
+.seedrow.locked { opacity: 0.6; }
+.seedrow .lock { margin-left: auto; font-size: 12px; color: #ffd27a; }

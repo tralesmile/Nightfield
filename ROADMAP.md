@@ -19,7 +19,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Player accounts without passwords: a random secret token stored in localStorage, sent on join, so the same player gets the same farm back
 - [x] Save farms, coins, basket, collection book and level to a JSON file store on the server (data/ folder, gitignored), loaded on join and saved every minute and on leave
 - [x] Offline growth: crops keep growing while the player is away, capped at 8 hours
-- [ ] Farmer level and XP (harvest, sell, steal, catch); levels unlock seeds and disguises
+- [x] Farmer level and XP (harvest, sell, steal, catch); levels unlock seeds and disguises
 - [ ] Anti-griefing: players under level 5 cannot be raided; reconnecting within 60 seconds keeps your place in the night
 
 ## Milestone 4: look and launch

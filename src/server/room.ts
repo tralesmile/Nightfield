@@ -7,7 +7,7 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
@@ -61,6 +61,7 @@ interface Player {
   dog: boolean;
   dogCooldown: number;
   book: Set<string>;
+  xp: number;
 }
 
 interface Gear {
@@ -150,6 +151,7 @@ export class Room {
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
+      xp: 0,
     };
     const awayNote = saved ? this.restore(p, saved) : "";
     this.players.set(id, p);
@@ -188,6 +190,7 @@ export class Room {
     p.book = new Set(s.book ?? []);
     p.pocket = { trap: s.pocket?.trap ?? 0, chime: s.pocket?.chime ?? 0 };
     p.dog = !!s.dog;
+    p.xp = Math.max(0, Math.floor(s.xp || 0));
     // offline growth: crops kept growing while you were away (capped; sped up in FAST mode like the clock)
     const awayS = Math.max(0, Math.min(Date.now() - (s.savedAt || Date.now()), OFFLINE_GROWTH_CAP_H * 3600e3)) / 1000;
     let ripened = 0;
@@ -217,7 +220,7 @@ export class Room {
     return {
       v: 1, name: p.name, coins: p.coins, seeds: [...p.seeds], seed: p.seed, inv: [...p.inv],
       book: [...p.book], pocket: { trap: p.pocket.trap + placed("trap"), chime: p.pocket.chime + placed("chime") },
-      dog: p.dog, bales: this.props.filter((pr) => pr.owner === p.id).length, farm, xp: 0, savedAt: Date.now(),
+      dog: p.dog, bales: this.props.filter((pr) => pr.owner === p.id).length, farm, xp: p.xp, savedAt: Date.now(),
     };
   }
 
@@ -275,7 +278,12 @@ export class Room {
           const want = msg.kind === "villager" ? "villager" : "prop";
           const has = p.disguise === "villager" ? "villager" : p.disguise ? "prop" : null;
           if (has === want) p.disguise = null;
-          else p.disguise = want === "villager" ? "villager" : PROP_KINDS[Math.floor(Math.random() * PROP_KINDS.length)];
+          else if (want === "villager") p.disguise = "villager";
+          else {
+            // only the prop shapes your level has unlocked
+            const kinds = PROP_KINDS.filter((k) => this.level(p) >= DISGUISE_LEVELS[k]);
+            p.disguise = kinds[Math.floor(Math.random() * kinds.length)];
+          }
         }
         break;
       case "seed":
@@ -318,6 +326,7 @@ export class Room {
       this.fx(p, "sell");
       this.tell(p, `Sold ${p.inv.length} crops for ${total} coins`);
       p.inv = [];
+      this.addXp(p, Math.floor(total / 10) * XP.sellPer10);
       return;
     }
     if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) < STATION_RANGE) {
@@ -333,12 +342,14 @@ export class Room {
       p.seeds[p.seed]--;
       this.crops.set(key, { type: p.seed, growth: 0, mut: rollMutation(), bonus: 1 });
       this.fx(p, "plant");
+      this.addXp(p, XP.plant);
       return;
     }
     if (crop.growth >= CROPS[crop.type].grow) {
       this.crops.delete(key);
       p.inv.push(this.itemFrom(crop, p.name));
       this.fx(p, "harvest");
+      this.addXp(p, XP.harvest);
       if (crop.mut) {
         this.broadcast({ t: "event", text: `${p.name} harvested a ${MUTATIONS[crop.mut].name.toUpperCase()} ${CROPS[crop.type].name}!` });
       }
@@ -364,6 +375,7 @@ export class Room {
   private buySeeds(p: Player, crop: number, n: number): void {
     if (!this.stock.includes(crop)) return this.tell(p, "The shop has none of those seeds right now");
     const type = CROPS[crop];
+    if (this.level(p) < SEED_LEVELS[crop]) return this.tell(p, `${type.name} seeds unlock at level ${SEED_LEVELS[crop]}`);
     const count = Math.min(n, Math.floor(p.coins / type.cost));
     if (count <= 0) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
     p.coins -= count * type.cost;
@@ -391,6 +403,25 @@ export class Room {
     }
     p.pocket[item.id]++;
     this.tell(p, `${item.name} in your pocket. Stand by your plot and use ${item.id === "trap" ? "Set trap (T)" : "Hang chime (C)"}.`);
+  }
+
+  private level(p: Player): number {
+    return levelFromXp(p.xp);
+  }
+
+  private addXp(p: Player, n: number): void {
+    if (p.bot || n <= 0) return;
+    const before = this.level(p);
+    p.xp += n;
+    const now = this.level(p);
+    if (now === before) return;
+    const unlocks = [
+      ...CROPS.filter((_, i) => SEED_LEVELS[i] > before && SEED_LEVELS[i] <= now).map((c) => `${c.name} seeds`),
+      ...Object.entries(DISGUISE_LEVELS).filter(([, l]) => l > before && l <= now).map(([k]) => `${k} disguise`),
+    ];
+    this.tell(p, `Level ${now}!${unlocks.length ? ` Unlocked: ${unlocks.join(", ")}.` : ""}`, true);
+    this.fx(p, "level");
+    this.broadcast({ t: "event", text: `${p.name} reached level ${now}` });
   }
 
   private addToBook(p: Player, crop: number, mut: number): void {
@@ -521,6 +552,7 @@ export class Room {
     best.carrying = [];
     p.coins += CATCH_BOUNTY;
     p.nightCatches++;
+    this.addXp(p, XP.catch);
     this.broadcast({ t: "event", text: `${p.name} caught ${best.name}!`, big: true });
     this.broadcast({ t: "fx", kind: "catch", x: Math.round(best.x), y: Math.round(best.y) });
   }
@@ -560,6 +592,7 @@ export class Room {
         if (!p.bot) {
           p.inv.push(...p.carrying);
           for (const it of p.carrying) this.addToBook(p, it.crop, it.mut);
+          this.addXp(p, XP.steal * p.carrying.length);
         }
         this.broadcast({ t: "event", text: `${p.name} escaped with ${p.carrying.length} crops (${value} coins)` });
         p.carrying = [];
@@ -706,6 +739,7 @@ export class Room {
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
       stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
+      xp: 0,
     };
     this.players.set(id, bot);
   }
@@ -819,7 +853,7 @@ export class Room {
       face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
       moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught,
       stuck: p.stuck > 0, plot: p.plot,
-      bot: p.bot,
+      bot: p.bot, level: this.level(p),
     }));
     const crops: CropView[] = [];
     for (const [key, crop] of this.crops) {
@@ -849,7 +883,7 @@ export class Room {
       const owned: Record<string, number> = {};
       for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
       send(p.socket, {
-        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book] },
+        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book], xp: p.xp },
       });
     }
   }

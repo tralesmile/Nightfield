@@ -3,7 +3,7 @@
 // A farmer plants, leaves and comes back with the same token: same farm, coins, pouch and book.
 
 import { client, check, finish, log, sleep, waitFor } from "./lib.mjs";
-import { tileCenter } from "../public/js/shared/config.js";
+import { tileCenter, SHOP, SEED_LEVELS } from "../public/js/shared/config.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -33,6 +33,7 @@ for (let t = 0; t < 2; t++) {
 await sleep(200);
 const before = { coins: a.state.me.coins, seeds: a.state.me.seeds.join(","), crops: a.state.crops.filter((c) => c[0] === plot) };
 check(before.crops.length === 2, "Petra planted 2 crops");
+check(a.state.me.xp === 2 && a.me().level === 1, `planting earns XP (${a.state.me.xp} XP, level ${a.me().level})`);
 
 // a second tab with the same token takes over the same player
 const tab2 = client("Petra", ROOM, token);
@@ -66,13 +67,21 @@ check(crops2.length === 2 && crops2.every((c, i) => c[1] === before.crops[i][1] 
 check(back.events.some((e) => e.includes("Welcome back")), "welcomed back");
 const grown = crops2.map((c, i) => c[3] - progressAtLeave[i]);
 check(grown.every((g) => g >= 20), `offline growth: crops grew while away (+${grown.join("%, +")}%)`);
+check(back.state.me.xp === 2, "XP is saved");
+
+// level gates: the shop always stocks a seed above level 1 (only potato of the four rarer seeds is level 1)
+const locked = back.state.shop.stock.find((ci) => SEED_LEVELS[ci] > 1);
+await back.moveTo(SHOP.x, SHOP.y + 30, 10);
+back.send({ t: "buy", item: `seed:${locked}`, n: 1 });
+await sleep(300);
+check(back.state.me.seeds[locked] === 0 && back.events.some((e) => e.includes("unlock at level")), `level 1 cannot buy level-${SEED_LEVELS[locked]} seeds`);
 
 // a farm saved an hour ago comes back ripe (offline growth), with its level-free extras intact
 const oldToken = "old-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
 mkdirSync(`${DATA_DIR}/players`, { recursive: true });
 writeFileSync(saveFile(oldToken), JSON.stringify({
   v: 1, name: "Oldtimer", coins: 77, seeds: [0, 2, 0, 0, 0], seed: 1, inv: [], book: ["0:0"],
-  pocket: { trap: 1, chime: 0 }, dog: true, bales: 1, xp: 0, savedAt: Date.now() - 3600e3,
+  pocket: { trap: 1, chime: 0 }, dog: true, bales: 1, xp: 29, savedAt: Date.now() - 3600e3,
   farm: [{ tile: 0, type: 4, growth: 0, mut: 0, bonus: 1 }, { tile: 3, type: 0, growth: 10, mut: 0, bonus: 1 }],
 }));
 const old = client("", ROOM, oldToken);
@@ -84,6 +93,14 @@ check(old.me().name === "Oldtimer" && old.state.me.coins === 77 && old.state.me.
 check(oc.length === 2 && oc.every((c) => c[3] >= 100), `an hour away: even the moonmelon is ripe (${oc.map((c) => c[3])})`);
 check(old.events.some((e) => e.includes("While you were away")), "told what ripened while away");
 check(old.state.props.some((pr) => pr.owner === old.id), "hay bale is back beside the plot");
+// one more XP point (planting) reaches level 2 and unlocks corn
+const t1 = tileCenter(op, 1);
+await old.moveTo(t1.x, t1.y);
+old.send({ t: "act" });
+await sleep(300);
+check(old.me().level === 2 && old.state.me.xp === 30, `level up at 30 XP (level ${old.me().level})`);
+check(old.events.some((e) => e.includes("Level 2!") && e.includes("Corn")), "level-up names what it unlocked");
+check(old.fx.some((f) => f.kind === "level"), "level-up sound");
 old.send({ t: "leave" });
 
 anon.send({ t: "leave" });

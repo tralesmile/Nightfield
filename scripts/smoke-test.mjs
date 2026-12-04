@@ -133,6 +133,7 @@ await sleep(250);
 check(raider.me().disguise !== null, `raider disguised as a ${raider.me().disguise}`);
 // The farmer must light the disguised raider with the lantern before the catch works.
 
+const farmerXp = farmer.state.me.xp;
 // farmer walks over and catches (lantern faces the raider while walking toward it)
 const rp = raider.me();
 await farmer.moveTo(rp.x, rp.y, 30, 15000);
@@ -146,6 +147,7 @@ await sleep(400);
 check(raider.me().caught === true, "farmer caught the raider");
 check(raider.me().carrying === 0, "caught raider dropped the crop");
 check(farmer.events.some((e) => e.includes("caught")), "catch was announced");
+check(farmer.state.me.xp - farmerXp === 25, `a catch earns 25 XP (${farmerXp} -> ${farmer.state.me.xp})`);
 
 const kinds = (c) => new Set(c.fx.map((f) => f.kind));
 for (const k of ["buy", "plant", "harvest", "sell"]) check(kinds(a).has(k), `sound effect sent: ${k}`);

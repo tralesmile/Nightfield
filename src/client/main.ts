@@ -3,7 +3,7 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey,
+  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
@@ -194,6 +194,13 @@ function updateHud(): void {
   const s = String(state.timeLeft % 60).padStart(2, "0");
   $("timer").textContent = `${m}:${s}`;
   $("coins").textContent = `${state.me.coins} coins`;
+  const lv = levelFromXp(state.me.xp);
+  const lo = xpForLevel(lv);
+  const pct = Math.round(((state.me.xp - lo) / (xpForLevel(lv + 1) - lo)) * 100);
+  const lvEl = $("level");
+  lvEl.textContent = `Lv ${lv}`;
+  lvEl.style.setProperty("--xp", `${pct}%`);
+  lvEl.title = `Level ${lv}: ${state.me.xp} XP, ${xpForLevel(lv + 1) - state.me.xp} to level ${lv + 1}`;
   const role = $("role");
   if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3`;
   else if (me?.role === "farmer") role.textContent = "Farmer · light up raiders, then catch them";
@@ -218,7 +225,7 @@ function updateHud(): void {
   const atShop = day && !!me && Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE;
   $("shop").hidden = !atShop;
   if (atShop) {
-    const stockKey = state.shop.stock.join(",");
+    const stockKey = `${state.shop.stock.join(",")}/${lv}`;
     const box = $("shop-seeds");
     if (box.dataset.stock !== stockKey) {
       box.dataset.stock = stockKey;
@@ -228,6 +235,12 @@ function updateHud(): void {
         const row = document.createElement("div");
         row.className = "seedrow";
         row.innerHTML = `<span class="dot" style="background:${c.color}"></span><b>${c.name}</b><span class="cost">${c.cost}c</span>`;
+        if (lv < SEED_LEVELS[ci]) {
+          row.classList.add("locked");
+          row.insertAdjacentHTML("beforeend", `<span class="lock">🔒 Level ${SEED_LEVELS[ci]}</span>`);
+          box.appendChild(row);
+          continue;
+        }
         for (const n of [1, 5]) {
           const b = document.createElement("button");
           b.textContent = `+${n}`;
@@ -490,7 +503,7 @@ function drawWorld(t: number): void {
       ctx.fillStyle = "#fff";
       ctx.font = "bold 12px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(owner.name.slice(0, 14), r.x + r.w / 2, r.y - 13);
+      ctx.fillText(`${owner.name.slice(0, 14)} · Lv ${owner.level}`, r.x + r.w / 2, r.y - 13);
     }
   }
 

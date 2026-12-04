@@ -27,6 +27,7 @@ export interface PlayerView {
   stuck: boolean; // held by a bear trap
   plot: number; // -1 for bots
   bot: boolean;
+  level: number;
 }
 
 /** [plot, tile, cropIndex, progress 0-100, mutation index (0 until ripe)] */
@@ -48,6 +49,7 @@ export interface MeView {
   pocket: { trap: number; chime: number };
   owned: Record<string, number>; // shop item id -> how many you have (placed + in pocket)
   book: string[]; // collection book: "crop:mutation" keys you have found
+  xp: number;
 }
 
 export type ServerMsg =
@@ -72,7 +74,7 @@ export type ServerMsg =
   | { t: "fx"; kind: FxKind; x: number; y: number };
 
 /** Effects with a sound; bark, chime and trap also draw a ripple. */
-export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy";
+export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy" | "level";
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string } // token: the secret account token kept in localStorage
