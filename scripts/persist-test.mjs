@@ -5,7 +5,7 @@
 import { client, check, finish, log, sleep, waitFor } from "./lib.mjs";
 import { tileCenter } from "../public/js/shared/config.js";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const DATA_DIR = process.env.DATA_DIR ?? new URL("../data", import.meta.url).pathname;
 const saveFile = (t) => `${DATA_DIR}/players/${createHash("sha256").update(t).digest("hex").slice(0, 32)}.json`;
@@ -41,6 +41,7 @@ await sleep(300);
 check(tab2.id === a.id, "a second tab with the same token takes over the same player");
 check(a.rejected.includes("another tab"), "the first tab is told it was replaced");
 check(tab2.state.players.filter((p) => !p.bot && p.name === "Petra").length === 1, "still only one Petra in the village");
+const progressAtLeave = tab2.state.crops.filter((c) => c[0] === plot).map((c) => c[3]);
 tab2.send({ t: "leave" });
 tab2.ws.close();
 await sleep(500);
@@ -50,7 +51,8 @@ const file = readSave(token);
 check(file && file.coins === before.coins && file.farm.length === 2, `saved to ${saveFile(token).replace(/.*\/data\//, "data/")}`);
 check(!JSON.stringify(file).includes(token), "the save file does not contain the secret token");
 
-// back again, into a different village: the farm comes along
+// back again after 2 s (12 s of growth in FAST mode), into a different village: the farm comes along
+await sleep(1500);
 log("rejoining");
 const back = client("", "SAVE2" + Math.floor(Math.random() * 100), token);
 await back.ready;
@@ -62,6 +64,27 @@ check(me.coins === before.coins && me.seeds.join(",") === before.seeds, `coins a
 const crops2 = back.state.crops.filter((c) => c[0] === plot2);
 check(crops2.length === 2 && crops2.every((c, i) => c[1] === before.crops[i][1] && c[2] === before.crops[i][2]), "the same crops are back on the new plot");
 check(back.events.some((e) => e.includes("Welcome back")), "welcomed back");
+const grown = crops2.map((c, i) => c[3] - progressAtLeave[i]);
+check(grown.every((g) => g >= 20), `offline growth: crops grew while away (+${grown.join("%, +")}%)`);
+
+// a farm saved an hour ago comes back ripe (offline growth), with its level-free extras intact
+const oldToken = "old-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+mkdirSync(`${DATA_DIR}/players`, { recursive: true });
+writeFileSync(saveFile(oldToken), JSON.stringify({
+  v: 1, name: "Oldtimer", coins: 77, seeds: [0, 2, 0, 0, 0], seed: 1, inv: [], book: ["0:0"],
+  pocket: { trap: 1, chime: 0 }, dog: true, bales: 1, xp: 0, savedAt: Date.now() - 3600e3,
+  farm: [{ tile: 0, type: 4, growth: 0, mut: 0, bonus: 1 }, { tile: 3, type: 0, growth: 10, mut: 0, bonus: 1 }],
+}));
+const old = client("", ROOM, oldToken);
+await old.ready;
+await waitFor(() => old.state && old.me(), 3000, "state");
+const op = old.me().plot;
+const oc = old.state.crops.filter((c) => c[0] === op);
+check(old.me().name === "Oldtimer" && old.state.me.coins === 77 && old.state.me.owned.dog === 1 && old.state.me.pocket.trap === 1, "a profile on disk is loaded on join");
+check(oc.length === 2 && oc.every((c) => c[3] >= 100), `an hour away: even the moonmelon is ripe (${oc.map((c) => c[3])})`);
+check(old.events.some((e) => e.includes("While you were away")), "told what ripened while away");
+check(old.state.props.some((pr) => pr.owner === old.id), "hay bale is back beside the plot");
+old.send({ t: "leave" });
 
 anon.send({ t: "leave" });
 finish([anon, back]);

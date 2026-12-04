@@ -46,6 +46,8 @@ export function rollMutation(r = Math.random()): number {
 
 /** Collection book key for a crop and mutation. */
 export const bookKey = (crop: number, mut: number) => `${crop}:${mut}`;
+/** Crops keep growing while their farmer is away, for at most this long (real time). */
+export const OFFLINE_GROWTH_CAP_H = 8;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more
 export const STEAL_CAP_SHARE = 0.25; // raiders may take at most 25% of a farm's ripe crops per night
 

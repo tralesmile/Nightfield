@@ -7,7 +7,7 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
@@ -151,11 +151,12 @@ export class Room {
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
     };
-    if (saved) this.restore(p, saved);
+    const awayNote = saved ? this.restore(p, saved) : "";
     this.players.set(id, p);
     send(socket, { t: "welcome", id, room: this.code, token });
     this.broadcast({ t: "event", text: saved ? `${name} is back in the village` : `${name} joined the village` });
     if (saved) this.tell(p, `Welcome back, ${name}! Your farm, coins and book are as you left them.`);
+    if (awayNote) this.tell(p, awayNote);
     this.listen(p, socket);
   }
 
@@ -179,7 +180,7 @@ export class Room {
   }
 
   /** Puts a saved profile back on a player and their plot. */
-  private restore(p: Player, s: Profile): void {
+  private restore(p: Player, s: Profile): string {
     p.coins = s.coins;
     p.seeds = CROPS.map((_, i) => Math.max(0, Math.floor(s.seeds?.[i] ?? 0)));
     p.seed = s.seed >= 0 && s.seed < CROPS.length ? s.seed : 0;
@@ -187,15 +188,21 @@ export class Room {
     p.book = new Set(s.book ?? []);
     p.pocket = { trap: s.pocket?.trap ?? 0, chime: s.pocket?.chime ?? 0 };
     p.dog = !!s.dog;
+    // offline growth: crops kept growing while you were away (capped; sped up in FAST mode like the clock)
+    const awayS = Math.max(0, Math.min(Date.now() - (s.savedAt || Date.now()), OFFLINE_GROWTH_CAP_H * 3600e3)) / 1000;
+    let ripened = 0;
     for (const c of s.farm ?? []) {
       if (!(c.tile >= 0 && c.tile < PLOT_COLS * PLOT_ROWS && CROPS[c.type])) continue;
-      const growth = Math.min(CROPS[c.type].grow, c.growth);
+      const max = CROPS[c.type].grow;
+      const growth = Math.min(max, (c.growth || 0) + awayS * TIME_SCALE);
+      if (growth >= max && c.growth < max) ripened++;
       this.crops.set(`${p.plot}:${c.tile}`, { type: c.type, growth, mut: c.mut || 0, bonus: c.bonus || 1 });
     }
     const r = plotRect(p.plot);
     for (let i = 0; i < Math.min(MAX_BALES, s.bales ?? 0); i++) {
       this.props.push({ x: Math.round(r.x - 26), y: Math.round(r.y + 20 + i * 40), kind: "bale", owner: p.id });
     }
+    return ripened ? `While you were away (${fmtAway(awayS)}), ${ripened} crop${ripened > 1 ? "s" : ""} ripened.` : "";
   }
 
   /** Everything this player keeps between visits. */
@@ -864,6 +871,12 @@ export class Room {
 
 function send(socket: Socket, msg: ServerMsg): void {
   socket.send(JSON.stringify(msg));
+}
+
+function fmtAway(s: number): string {
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  if (s >= 60) return `${Math.floor(s / 60)} min`;
+  return `${Math.round(s)} s`;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
