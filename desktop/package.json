@@ -1,0 +1,28 @@
+{
+  "name": "nightfield-desktop",
+  "productName": "Nightfield",
+  "version": "0.1.0",
+  "description": "Farm by day. Raid by night. Desktop build of Nightfield.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --dir",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0"
+  },
+  "build": {
+    "appId": "io.github.tralesmile.nightfield",
+    "productName": "Nightfield",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "package.json", "www/**/*"],
+    "win": { "target": ["dir", "nsis"], "icon": "www/icons/icon-512.png" },
+    "mac": { "target": ["dir", "dmg"], "category": "public.app-category.games", "icon": "www/icons/icon-512.png" },
+    "linux": { "target": ["dir", "AppImage"], "category": "Game", "icon": "www/icons/icon-512.png" }
+  }
+}

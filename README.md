@@ -90,6 +90,21 @@ npx cap open ios           # build and run from Xcode
 - Invite links from the app point at the web version of the same village (`https://your-game.example.com/?room=CODE`), so friends without the app can join from a browser.
 - Publishing needs a Google Play developer account (one-off $25) or an Apple Developer Program membership ($99 a year).
 
+## Desktop app (Electron, for Steam or itch.io)
+
+`desktop/` holds an [Electron](https://www.electronjs.org) wrapper: `desktop/main.js` opens a 1280×760 window with no menu bar (F11 or Alt+Enter for full screen) and serves the game's page from `desktop/www` over a private `app://` scheme, so it works exactly like the web version and keeps the player's farm token. Like the phone apps, it plays in the villages on your hosted server.
+
+```bash
+npm install
+NIGHTFIELD_SERVER=https://your-game.example.com npm run build:desktop   # copies the client to desktop/www
+cd desktop
+npm install                 # Electron and electron-builder (dev tools only)
+npm start                   # play it in a window
+npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac, dist:linux for installers)
+```
+
+**Steam:** join Steamworks (a one-off $100 app fee), create the app, and upload the unpacked build (`desktop/dist/win-unpacked`, `mac`, `linux-unpacked`) as depots with SteamPipe (`steamcmd` + an `app_build.vdf`, see Steamworks' "Uploading to Steam" guide). Set the launch option to `Nightfield.exe` (Windows), `Nightfield.app` (macOS) or `nightfield` (Linux). Steam achievements and the overlay need the Steamworks SDK through a native module such as `steamworks.js`, which is not included. **itch.io:** zip the unpacked folder and upload it, or push it with `butler`.
+
 ## Controls
 
 | Action | Keyboard | Phone |
@@ -152,7 +167,7 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 
 ## Code layout
 
-`Dockerfile`, `render.yaml` and `fly.toml` are the deployment files (see Hosting). `capacitor.config.json` and `scripts/build-app.mjs` make the phone apps.
+`Dockerfile`, `render.yaml` and `fly.toml` are the deployment files (see Hosting). `capacitor.config.json` and `scripts/build-app.mjs` make the phone apps, and `desktop/` the Electron desktop app.
 
 
 ```
@@ -170,4 +185,4 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Mobile polish and app wrappers (Capacitor, Electron)
+- New night modes: Haunted Harvest and Pet Chase
