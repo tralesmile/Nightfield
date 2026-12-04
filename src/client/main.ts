@@ -191,6 +191,8 @@ function start(code: string): void {
   if (!inDiscord) history.replaceState(null, "", `?room=${room}`);
   joined = { name, room };
   connect();
+  // the keyboard help fades once you have had a minute to read it; H brings it back
+  window.setTimeout(() => $("help").classList.add("faded"), 60000);
 }
 
 function connect(): void {
@@ -388,7 +390,8 @@ function buildSeedButtons(): void {
   box.innerHTML = "";
   CROPS.forEach((c, i) => {
     const b = document.createElement("button");
-    b.innerHTML = `<span class="dot" style="background:${c.color}"></span>${i + 1} ${c.name} <span class="n"></span>`;
+    b.innerHTML = `<span class="dot" style="background:${c.color}"></span><span class="name">${i + 1} ${c.name}</span> <span class="n"></span>`;
+    b.title = c.name;
     b.addEventListener("click", () => send({ t: "seed", i }));
     box.appendChild(b);
   });
@@ -424,6 +427,7 @@ function updateHud(): void {
   const lvEl = $("level");
   lvEl.textContent = `Lv ${lv}`;
   lvEl.style.setProperty("--xp", `${pct}%`);
+  lvEl.style.setProperty("--xp-k", String(pct / 100));
   lvEl.title = `Level ${lv}: ${state.me.xp} XP, ${xpForLevel(lv + 1) - state.me.xp} to level ${lv + 1}`;
   const role = $("role");
   if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3${state.mode === "pets" ? " · bring loot to a pen" : ""}`;
@@ -516,10 +520,12 @@ function toast(text: string, big = false): void {
     bannerTimer = window.setTimeout(() => b.classList.remove("show"), 3500);
     return;
   }
+  const box = $("toasts");
+  // the same message twice in a row replaces the old one instead of stacking
+  for (const old of Array.from(box.children)) if (old.textContent === text) old.remove();
   const t = document.createElement("div");
   t.className = "toast";
   t.textContent = text;
-  const box = $("toasts");
   box.appendChild(t);
   while (box.children.length > 4) box.firstChild?.remove();
   setTimeout(() => t.remove(), 4000);
@@ -581,6 +587,7 @@ window.addEventListener("keydown", (e) => {
   if (k === "q") send({ t: "disguise", kind: "prop" });
   if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
+  if (k === "h") $("help").classList.toggle("faded");
   if (k === "k") toggleBook();
   if (k === "m") toggleMute();
   if (k === "t") send({ t: "place", kind: "trap" });

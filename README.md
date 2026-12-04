@@ -131,6 +131,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 | Collection book | K | Book button |
 | Sound on/off | M | 🔊 button |
 | Chat (one message a second) | Enter | |
+| Show or hide the keyboard help (it fades after a minute) | H | |
 
 ## Rules in this version
 

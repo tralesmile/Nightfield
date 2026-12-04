@@ -41,6 +41,21 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Pet Chase night mode: raiders hide as farm animals among real animals in pens
 - [x] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why (skipped: npm installs are blocked in the build environment, so the game stays dependency-free on Canvas 2D and the built-in WebSocket server. The message format and server-authoritative rules are kept ready for the move: run `npm install phaser colyseus` where the registry is reachable)
 
+## Milestone 6: look and feel
+
+- [x] Layout fixes: keyboard help bar fades out after the first minute; phone seed list folds into one row of seed icons; the same toast never stacks twice; no stray mark before the level badge
+- [ ] Living world: grass with tile variants, flowers, tufts and dirt spots (no checkerboard); decorations (cottages, a pond, a well, flower beds, rocks, fence lines, trees between plots, a village square); hiding props placed where they make sense (bales by pens and plots, barrels by stalls, pumpkins in patches)
+- [ ] Plots and crops: raised soil rows with shading, wooden border and shadow; four growth stages (seed, sprout, leafy, ripe) with a small pop when a crop changes stage
+- [ ] Characters: bigger, clearer farmer sprites, idle bob, a tool swing when planting or harvesting, hats and outfits that read at a glance
+- [ ] Night lighting: a light map with soft warm lantern beams, pools of light from ripe crops and market lamps, a blue moonlit colour grade, and rain splashes on the ground
+- [ ] Juice: floating +coins and +XP numbers, a burst when harvesting, screen shake and flash on a catch, dust when running
+- [ ] Pixel font for the HUD and buttons, generated in code (no font downloads)
+- [ ] First-game tutorial: short steps for the first day and an explanation before the first night
+- [ ] Background music for day and night, generated with Web Audio, following the mute button
+- [ ] Spectator view for caught raiders: follow other players until dawn instead of waiting
+- [ ] Bots fill small villages so two friends still get a full night (bots leave when real players join)
+- [ ] Hosting walkthrough: a step-by-step guide to put the game online (partly: needs the user to create the hosting account and deploy)
+
 ## Final polish
 
 - [x] Final bug-fix pass: every test script passes, desktop and phone screenshots checked by day, by night and with the book open; chat is limited to one message a second per player, and a WebSocket message split into many fragments can no longer grow past the 64 KB limit (both covered by the smoke test)
