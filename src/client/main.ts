@@ -7,6 +7,7 @@ import {
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
+import { initJoystick, stick } from "./touch.js";
 import {
   blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite,
@@ -54,6 +55,31 @@ if (inDiscord) {
   $("share").hidden = true; // invite friends with Discord's own invite instead
   $("play").textContent = "Play";
 }
+// Installable web app (PWA): a service worker plus an "Install" button where the browser offers one.
+// Not inside Discord's iframe, where installing makes no sense.
+if (!inDiscord && "serviceWorker" in navigator && isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* still playable without it */ });
+}
+let installPrompt: (Event & { prompt(): Promise<void> }) | null = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e as typeof installPrompt;
+  if (!inDiscord) $("install").hidden = false;
+});
+$("install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  await installPrompt.prompt().catch(() => undefined);
+  installPrompt = null;
+  $("install").hidden = true;
+});
+window.addEventListener("appinstalled", () => { $("install").hidden = true; });
+// iPhone and iPad have no install prompt: explain the Share menu instead
+const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone;
+if (!inDiscord && !standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+  $("install").hidden = false;
+  $("install").addEventListener("click", () => { $("error").textContent = "To install: tap Share, then Add to Home Screen."; });
+}
+
 const cleanCode = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
 $("play").addEventListener("click", () => {
   quickTries = 0;
@@ -361,7 +387,7 @@ function updateHud(): void {
     b.classList.toggle("empty", state!.me.seeds[i] === 0);
     b.querySelector(".n")!.textContent = `×${state!.me.seeds[i]}`;
   });
-  $("seeds").style.display = state.phase === "day" ? "flex" : "none";
+  $("seeds").style.display = state.phase === "day" ? "" : "none";
   const inv = state.me.inv;
   if (inv.length === 0) $("inv").textContent = "";
   else {
@@ -507,10 +533,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
 
-canvas.addEventListener("pointerdown", (e) => {
-  if (!myId) return;
-  tapTarget = screenToWorld(e.clientX, e.clientY);
-});
+initJoystick(canvas, (x, y) => { tapTarget = screenToWorld(x, y); }, () => !!myId);
 $("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "act" }); });
 $("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "prop" }); });
 $("btn-villager").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "villager" }); });
@@ -532,6 +555,7 @@ function pollInput(): void {
   if (keys.has("d") || keys.has("arrowright")) dx += 1;
   if (keys.has("w") || keys.has("arrowup")) dy -= 1;
   if (keys.has("s") || keys.has("arrowdown")) dy += 1;
+  if (stick.active) { dx = stick.dx; dy = stick.dy; tapTarget = null; }
   const me = state?.players.find((p) => p.id === myId);
   if (dx === 0 && dy === 0 && tapTarget && me) {
     const tx = tapTarget.x - me.x;

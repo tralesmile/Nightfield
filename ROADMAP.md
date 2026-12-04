@@ -34,7 +34,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 
 ## Milestone 5: platforms and modes
 
-- [ ] Mobile polish: virtual joystick, larger buttons, portrait and landscape layouts, PWA manifest and icons so it installs to the home screen
+- [x] Mobile polish: virtual joystick, larger buttons, portrait and landscape layouts, PWA manifest and icons so it installs to the home screen
 - [ ] Capacitor config for Android and iOS (config files and README steps; no store accounts needed)
 - [ ] Electron wrapper for a Steam/desktop build (main.js, README steps)
 - [ ] Haunted Harvest night mode: one secret ghost sabotages crops, the village votes at dawn

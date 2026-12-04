@@ -18,6 +18,8 @@ npm run fast       # 6x faster phases and crop growth, for playtesting
 
 Open http://localhost:3000. The home screen has **Quick play** (puts you in the first public village with a free place: PUBLIC-1, then PUBLIC-2 once that has 8 players, and so on), and lets you join a **public village** from the list (with player counts and whether it is day or night), **join by code**, or **create a private village** with a random code. Share the link (the **Invite** button copies it) so friends join the same village. Private villages are never listed. On your local network, friends can open `http://<your-ip>:3000/?room=CODE`.
 
+**Install it like an app:** Nightfield is an installable web app (PWA). On Android and desktop Chrome or Edge, the home screen shows **Install on this device**; on iPhone and iPad tap Share, then Add to Home Screen. It opens full screen with its own icon. Installing needs HTTPS (or localhost). The icons are pixel art drawn by `node scripts/make-icons.mjs` (no image tools needed). On phones the game works in portrait and landscape: a floating joystick on the left, big action buttons on the right, and the layout keeps clear of notches.
+
 Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (phase seconds), `BOTS=0` (no bot raiders).
 
 ```bash
@@ -69,7 +71,7 @@ Health check: `GET /health` returns `{"ok":true,"rooms":N}`.
 
 | Action | Keyboard | Phone |
 | --- | --- | --- |
-| Move | WASD or arrows | Tap where to go |
+| Move | WASD or arrows | Drag the joystick (left half of the screen), or tap where to go |
 | Plant / harvest / sell / steal / catch | E or Space | Act button |
 | Choose seed | 1 to 5 | Seed buttons |
 | Buy seeds | +1 / +5 in the shop list | Tap +1 / +5 |
@@ -134,8 +136,9 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects),
-              sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames)
-public/       index.html, style.css (compiled JS goes to public/js)
+              sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames),
+              touch.ts (virtual joystick)
+public/       index.html, style.css, manifest.webmanifest, sw.js (service worker), icons/ (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
 scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```

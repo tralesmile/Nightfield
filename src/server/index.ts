@@ -19,6 +19,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".json": "application/json",
   ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
 };
 
 const rooms = new Map<string, Room>();

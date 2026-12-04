@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Nightfield</title>
+  <meta name="description" content="Farm by day. Raid by night. A multiplayer farming and hide-and-seek game for 2 to 8 players." />
+  <meta name="theme-color" content="#121826" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Nightfield" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -23,6 +32,7 @@
     <div id="publics" class="web-only"><p class="hint">Looking for villages...</p></div>
     <p class="hint discord-only">Everyone in this Discord activity plays in the same village. Invite friends to the activity with Discord's invite button.</p>
     <p class="hint web-only">Quick play puts you in the first public village with a free place. Private villages are not listed: share the link (Invite button) with friends.</p>
+    <button id="install" class="ghost" hidden>📲 Install on this device</button>
     <p id="error" class="error"></p>
   </div>
 
@@ -63,6 +73,7 @@
     <div id="chatlog"></div>
     <input id="chat" maxlength="120" placeholder="Press Enter to chat" hidden />
     <div id="help">WASD / arrows or tap to move · E act · Q prop disguise · V villager disguise · B hay bale · T trap · C chime · 1-5 seeds · K book · M mute · Enter chat</div>
+    <div id="stick"><div id="stick-knob"></div></div>
     <div id="buttons">
       <button id="btn-bale">Bale</button>
       <button id="btn-villager">Villager</button>
