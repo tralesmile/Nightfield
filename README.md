@@ -24,7 +24,7 @@ Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (
 
 ```bash
 FAST=1 DAY_S=75 NIGHT_S=40 BOTS=0 npm start &
-node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, trap, steal, catch
+node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, trap, steal, catch, chat limit
 
 node scripts/persist-test.mjs # accounts: same token, same farm (run against the same server)
 
@@ -130,7 +130,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 | Villager disguise (raiders, at night) | V | Villager button |
 | Collection book | K | Book button |
 | Sound on/off | M | 🔊 button |
-| Chat | Enter | |
+| Chat (one message a second) | Enter | |
 
 ## Rules in this version
 

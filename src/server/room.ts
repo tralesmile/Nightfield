@@ -33,8 +33,12 @@ const SAVE_EVERY = 60; // seconds between profile saves
 const FORCED_MODE = (["raid", "haunted", "pets"] as const).find((m) => m === process.env.NIGHT_MODE);
 const VOTE_LEN = Number(process.env.VOTE_S) || (FAST ? 20 : VOTE_SECONDS);
 
+/** Minimum time between two chat messages from one player. */
+const CHAT_GAP_MS = 1000;
+
 interface Player {
   id: string;
+  chatAt?: number; // when this player last chatted (ms), for the chat rate limit
   token: string; // secret account token ("" for bots)
   name: string;
   color: string;
@@ -377,7 +381,11 @@ export class Room {
         break;
       case "chat": {
         const t = cleanText(String(msg.text ?? ""), 120);
-        if (t) this.broadcast({ t: "chat", from: p.name, color: p.color, text: t });
+        if (!t) break;
+        const now = Date.now();
+        if (now - (p.chatAt ?? 0) < CHAT_GAP_MS) return this.tell(p, "Slow down: one chat message a second");
+        p.chatAt = now;
+        this.broadcast({ t: "chat", from: p.name, color: p.color, text: t });
         break;
       }
     }

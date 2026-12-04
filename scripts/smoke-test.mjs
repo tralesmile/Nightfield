@@ -2,6 +2,7 @@
 //   FAST=1 node dist/server/index.js   then   node scripts/smoke-test.mjs
 // Two simulated players plant, harvest, sell, then play one night (steal + catch).
 
+import net from "node:net";
 import { client, check, finish, log, sleep, waitFor, URL_BASE } from "./lib.mjs";
 import { tileCenter, plotRect, MARKET, SHOP, FOREST_W } from "../public/js/shared/config.js";
 
@@ -178,5 +179,28 @@ const back = again.me();
 check(again.id === rid && back.role === "raider" && back.caught === true, "reconnecting at night keeps your place (same player, still a caught raider)");
 check(Math.hypot(back.x - rpos.x, back.y - rpos.y) < 5 && !back.away, "and the same spot");
 check(farmer.events.some((e) => e.includes("reconnected")), "the village is told they reconnected");
+
+// Chat is rate limited: a burst of messages from one player is cut down to one a second.
+const chats = [];
+again.ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.t === "chat") chats.push(m.text); });
+for (let i = 0; i < 5; i++) again.send({ t: "chat", text: "spam " + i });
+await sleep(500);
+check(chats.length === 1 && again.events.some((e) => e.includes("Slow down")), `chat flood is limited (${chats.length} of 5 sent)`);
+
+// A message split into many small WebSocket fragments may not grow past the 64 KB limit.
+const closedEarly = await new Promise((res) => {
+  const u = new URL(URL_BASE);
+  const sock = net.connect(Number(u.port || 80), u.hostname, () => {
+    sock.write(`GET /ws?room=${ROOM} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    const chunk = Buffer.alloc(60000, 0x61);
+    const head = (op) => Buffer.from([op, 0x80 | 126, chunk.length >> 8, chunk.length & 255, 0, 0, 0, 0]);
+    setTimeout(() => { for (let i = 0; i < 4; i++) if (!sock.destroyed) sock.write(Buffer.concat([head(i === 0 ? 0x01 : 0x00), chunk])); }, 200);
+  });
+  sock.on("error", () => {});
+  sock.resume(); // read (and drop) what the server sends, so its close is seen
+  sock.on("close", () => res(true));
+  setTimeout(() => { sock.destroy(); res(false); }, 3000);
+});
+check(closedEarly, "an oversized fragmented message closes the connection");
 
 finish([a, b, again]);

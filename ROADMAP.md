@@ -40,3 +40,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Haunted Harvest night mode: one secret ghost sabotages crops, the village votes at dawn
 - [x] Pet Chase night mode: raiders hide as farm animals among real animals in pens
 - [x] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why (skipped: npm installs are blocked in the build environment, so the game stays dependency-free on Canvas 2D and the built-in WebSocket server. The message format and server-authoritative rules are kept ready for the move: run `npm install phaser colyseus` where the registry is reachable)
+
+## Final polish
+
+- [x] Final bug-fix pass: every test script passes, desktop and phone screenshots checked by day, by night and with the book open; chat is limited to one message a second per player, and a WebSocket message split into many fragments can no longer grow past the 64 KB limit (both covered by the smoke test)

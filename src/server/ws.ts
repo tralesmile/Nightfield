@@ -11,6 +11,7 @@ const MAX_MESSAGE = 64 * 1024;
 export class Socket {
   private buf = Buffer.alloc(0);
   private fragments: Buffer[] = [];
+  private fragmentBytes = 0;
   private closed = false;
   onMessage: (text: string) => void = () => {};
   onClose: () => void = () => {};
@@ -85,9 +86,13 @@ export class Socket {
       if (opcode === 0xa) continue;
       if (opcode === 0x1 || opcode === 0x0) {
         this.fragments.push(payload);
+        this.fragmentBytes += payload.length;
+        // A message split into many small fragments must still respect the size limit.
+        if (this.fragmentBytes > MAX_MESSAGE) return this.close();
         if (fin) {
           const text = Buffer.concat(this.fragments).toString("utf8");
           this.fragments = [];
+          this.fragmentBytes = 0;
           try {
             this.onMessage(text);
           } catch (err) {
