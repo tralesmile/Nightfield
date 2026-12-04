@@ -51,7 +51,7 @@ export interface MeView {
 }
 
 export type ServerMsg =
-  | { t: "welcome"; id: string; room: string }
+  | { t: "welcome"; id: string; room: string; token: string }
   | { t: "reject"; reason: string }
   | {
       t: "state";
@@ -75,7 +75,7 @@ export type ServerMsg =
 export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy";
 
 export type ClientMsg =
-  | { t: "join"; name: string }
+  | { t: "join"; name: string; token?: string } // token: the secret account token kept in localStorage
   | { t: "input"; dx: number; dy: number }
   | { t: "act" }
   | { t: "disguise"; kind?: "prop" | "villager" }
@@ -83,4 +83,5 @@ export type ClientMsg =
   | { t: "bale" }
   | { t: "buy"; item: string; n?: number } // item is a shop item id or "seed:<crop index>"
   | { t: "place"; kind: "trap" | "chime" }
+  | { t: "leave" } // leaving on purpose (closing the page): save now, no reconnect wait
   | { t: "chat"; text: string };

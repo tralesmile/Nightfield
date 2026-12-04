@@ -16,7 +16,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 
 ## Milestone 3: persistence
 
-- [ ] Player accounts without passwords: a random secret token stored in localStorage, sent on join, so the same player gets the same farm back
+- [x] Player accounts without passwords: a random secret token stored in localStorage, sent on join, so the same player gets the same farm back
 - [ ] Save farms, coins, basket, collection book and level to a JSON file store on the server (data/ folder, gitignored), loaded on join and saved every minute and on leave
 - [ ] Offline growth: crops keep growing while the player is away, capped at 8 hours
 - [ ] Farmer level and XP (harvest, sell, steal, catch); levels unlock seeds and disguises

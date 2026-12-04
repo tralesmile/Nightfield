@@ -6,6 +6,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
 import { acceptUpgrade } from "./ws.js";
+import { cleanToken } from "./store.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const PUBLIC_DIR = resolve(fileURLToPath(new URL("../../public", import.meta.url)));
@@ -63,19 +64,23 @@ server.on("upgrade", (req, sock) => {
   // The first message must be a join; the room decides the rest.
   socket.onMessage = (text) => {
     let name = "";
+    let token = "";
     try {
-      const msg = JSON.parse(text) as { t?: string; name?: string };
+      const msg = JSON.parse(text) as { t?: string; name?: string; token?: string };
       if (msg.t !== "join") return;
       name = String(msg.name ?? "");
+      token = cleanToken(msg.token);
     } catch {
       return;
     }
+    // one account plays in one village at a time
+    for (const [c, r] of rooms) if (c !== code) r.kick(token);
     let room = rooms.get(code);
     if (!room) {
       room = new Room(code, () => rooms.delete(code));
       rooms.set(code, room);
     }
-    room.join(socket, name);
+    room.join(socket, name, token);
   };
 });
 

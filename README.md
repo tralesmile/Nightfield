@@ -24,6 +24,8 @@ Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (
 FAST=1 DAY_S=75 NIGHT_S=40 BOTS=0 npm start &
 node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, trap, steal, catch
 
+node scripts/persist-test.mjs # accounts: same token, same farm (run against the same server)
+
 # shop gear (chime, guard dog, limits) needs a rich test village:
 FAST=1 DAY_S=15 NIGHT_S=20 BOTS=0 START_COINS=1000 npm start &
 node scripts/gear-test.mjs
@@ -49,6 +51,8 @@ node scripts/gear-test.mjs
 | Chat | Enter | |
 
 ## Rules in this version
+
+- **Accounts without passwords:** the browser makes a random secret token, keeps it in localStorage and sends it when joining. Come back with the same browser and you get your farm back: crops, coins, seed pouch, basket, gear, hay bales and collection book, even in a different village (on a new plot there). One account plays in one village at a time; a second tab takes over from the first. Clearing site data or switching browsers starts a new farmer.
 
 - **Seeds** come from the shop and go in your seed pouch (new farmers get 3 carrot seeds). The shop sells 3 of the 5 seeds at a time: carrots always, plus two picked at random where rarer seeds turn up less often (weights potato 5, corn 4, pumpkin 2, moonmelon 1). It restocks every 5 minutes (50 s in FAST mode).
 - Crops: carrot, potato, corn, pumpkin, moonmelon. Some crops ripen **mutated**: Frozen (7%, x3 value), Glowing (4%, x5) or Golden (3%, x8). Mutations show once ripe; golden and glowing crops shine at night, which draws raiders.
@@ -88,7 +92,8 @@ src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects)
 public/       index.html, style.css (compiled JS goes to public/js)
-scripts/      smoke-test.mjs, gear-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
+src/server/   store.ts (player profiles keyed by a hash of the account token)
+scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.

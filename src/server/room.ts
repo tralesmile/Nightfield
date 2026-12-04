@@ -14,6 +14,7 @@ import type {
   ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
+import { loadProfile, saveProfile, type Profile } from "./store.js";
 
 const FAST = process.env.FAST === "1";
 const TIME_SCALE = FAST ? FAST_DIVISOR : 1;
@@ -27,6 +28,7 @@ const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
 
 interface Player {
   id: string;
+  token: string; // secret account token ("" for bots)
   name: string;
   color: string;
   x: number;
@@ -119,7 +121,15 @@ export class Room {
 
   // ---------- joining and leaving ----------
 
-  join(socket: Socket, rawName: string): void {
+  /** The player with this account token, if they are in this village. */
+  playerByToken(token: string): Player | undefined {
+    for (const p of this.players.values()) if (!p.bot && p.token === token) return p;
+    return undefined;
+  }
+
+  join(socket: Socket, rawName: string, token: string): void {
+    const again = this.playerByToken(token);
+    if (again) return this.reattach(again, socket);
     const used = new Set([...this.players.values()].map((p) => p.plot));
     let plot = -1;
     for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) { plot = i; break; }
@@ -128,25 +138,96 @@ export class Room {
       socket.close();
       return;
     }
-    const name = cleanText(rawName, 16) || `Farmer ${plot + 1}`;
+    const saved = loadProfile(token);
+    const name = cleanText(rawName, 16) || saved?.name || `Farmer ${plot + 1}`;
     const id = `p${nextId++}`;
     const r = plotRect(plot);
     const p: Player = {
-      id, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
+      id, token, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
     };
+    if (saved) this.restore(p, saved);
     this.players.set(id, p);
-    send(socket, { t: "welcome", id, room: this.code });
-    this.broadcast({ t: "event", text: `${name} joined the village` });
+    send(socket, { t: "welcome", id, room: this.code, token });
+    this.broadcast({ t: "event", text: saved ? `${name} is back in the village` : `${name} joined the village` });
+    if (saved) this.tell(p, `Welcome back, ${name}! Your farm, coins and book are as you left them.`);
+    this.listen(p, socket);
+  }
+
+  /** The same account joined again (a second tab, or a reconnect): the new connection takes over. */
+  private reattach(p: Player, socket: Socket): void {
+    const old = p.socket;
+    p.socket = socket;
+    if (old) {
+      old.onClose = () => {};
+      send(old, { t: "reject", reason: "You joined from another tab or device." });
+      old.close();
+    }
+    send(socket, { t: "welcome", id: p.id, room: this.code, token: p.token });
+    this.tell(p, "Reconnected: you kept your place.");
+    this.listen(p, socket);
+  }
+
+  private listen(p: Player, socket: Socket): void {
     socket.onMessage = (text) => this.handle(p, text);
     socket.onClose = () => this.leave(p);
   }
 
+  /** Puts a saved profile back on a player and their plot. */
+  private restore(p: Player, s: Profile): void {
+    p.coins = s.coins;
+    p.seeds = CROPS.map((_, i) => Math.max(0, Math.floor(s.seeds?.[i] ?? 0)));
+    p.seed = s.seed >= 0 && s.seed < CROPS.length ? s.seed : 0;
+    p.inv = Array.isArray(s.inv) ? s.inv : [];
+    p.book = new Set(s.book ?? []);
+    p.pocket = { trap: s.pocket?.trap ?? 0, chime: s.pocket?.chime ?? 0 };
+    p.dog = !!s.dog;
+    for (const c of s.farm ?? []) {
+      if (!(c.tile >= 0 && c.tile < PLOT_COLS * PLOT_ROWS && CROPS[c.type])) continue;
+      const growth = Math.min(CROPS[c.type].grow, c.growth);
+      this.crops.set(`${p.plot}:${c.tile}`, { type: c.type, growth, mut: c.mut || 0, bonus: c.bonus || 1 });
+    }
+    const r = plotRect(p.plot);
+    for (let i = 0; i < Math.min(MAX_BALES, s.bales ?? 0); i++) {
+      this.props.push({ x: Math.round(r.x - 26), y: Math.round(r.y + 20 + i * 40), kind: "bale", owner: p.id });
+    }
+  }
+
+  /** Everything this player keeps between visits. */
+  private snapshot(p: Player): Profile {
+    const farm = [];
+    for (let t = 0; t < PLOT_COLS * PLOT_ROWS; t++) {
+      const c = this.crops.get(`${p.plot}:${t}`);
+      if (c) farm.push({ tile: t, type: c.type, growth: c.growth, mut: c.mut, bonus: c.bonus });
+    }
+    // gear set around the plot goes back in the pocket; crops being carried home by a raider are lost
+    const placed = (k: "trap" | "chime") => this.gear.filter((g) => g.owner === p.id && g.kind === k && !g.sprung).length;
+    return {
+      v: 1, name: p.name, coins: p.coins, seeds: [...p.seeds], seed: p.seed, inv: [...p.inv],
+      book: [...p.book], pocket: { trap: p.pocket.trap + placed("trap"), chime: p.pocket.chime + placed("chime") },
+      dog: p.dog, bales: this.props.filter((pr) => pr.owner === p.id).length, farm, xp: 0, savedAt: Date.now(),
+    };
+  }
+
+  /** Saves every human player's profile (called every minute and when the server stops). */
+  saveAll(): void {
+    for (const p of this.players.values()) if (!p.bot) saveProfile(p.token, this.snapshot(p));
+  }
+
+  /** Removes this account from the village (it joined somewhere else). */
+  kick(token: string): void {
+    const p = this.playerByToken(token);
+    if (!p) return;
+    if (p.socket) { p.socket.onClose = () => {}; p.socket.close(); }
+    this.leave(p);
+  }
+
   private leave(p: Player): void {
     if (!this.players.has(p.id)) return;
+    saveProfile(p.token, this.snapshot(p));
     this.players.delete(p.id);
     for (const key of [...this.crops.keys()]) if (key.startsWith(`${p.plot}:`)) this.crops.delete(key);
     this.props = this.props.filter((pr) => pr.owner !== p.id);
@@ -199,6 +280,10 @@ export class Room {
         break;
       case "place":
         if (msg.kind === "trap" || msg.kind === "chime") this.placeGear(p, msg.kind);
+        break;
+      case "leave":
+        if (p.socket) { p.socket.onClose = () => {}; p.socket.close(); }
+        this.leave(p);
         break;
       case "chat": {
         const t = cleanText(String(msg.text ?? ""), 120);
@@ -602,7 +687,7 @@ export class Room {
     const names = ["Crow", "Fox", "Weasel", "Badger", "Magpie", "Rat"];
     const id = `b${nextId++}`;
     const bot: Player = {
-      id, name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
+      id, token: "", name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,

@@ -11,15 +11,16 @@ export function finish(clients) {
   process.exit(failed ? 1 : 0);
 }
 
-export function client(name, ROOM) {
-  const c = { name, id: "", state: null, events: [], fx: [] };
+export function client(name, ROOM, token) {
+  const c = { name, id: "", token: "", state: null, events: [], fx: [], rejected: "" };
   c.ws = new WebSocket(`${URL_BASE}/ws?room=${ROOM}`);
   c.send = (m) => c.ws.send(JSON.stringify(m));
   c.ready = new Promise((res) => {
-    c.ws.onopen = () => c.send({ t: "join", name });
+    c.ws.onopen = () => c.send({ t: "join", name, ...(token ? { token } : {}) });
     c.ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.t === "welcome") { c.id = m.id; res(); }
+      if (m.t === "welcome") { c.id = m.id; c.token = m.token; res(); }
+      if (m.t === "reject") c.rejected = m.reason;
       if (m.t === "state") c.state = m;
       if (m.t === "event") { c.events.push(m.text); }
       if (m.t === "fx") { c.fx.push(m); }

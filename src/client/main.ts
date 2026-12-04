@@ -48,6 +48,19 @@ function loadName(): string {
 function saveName(n: string): void {
   try { localStorage.setItem("nf-name", n); } catch { /* private mode */ }
 }
+/** The secret account token: the same browser gets the same farm back. No passwords. */
+function loadToken(): string {
+  try {
+    let t = localStorage.getItem("nf-token");
+    if (!t) {
+      const b = new Uint8Array(16);
+      crypto.getRandomValues(b);
+      t = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("nf-token", t);
+    }
+    return t;
+  } catch { return ""; }
+}
 
 function start(): void {
   unlockAudio();
@@ -57,12 +70,15 @@ function start(): void {
   history.replaceState(null, "", `?room=${room}`);
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws?room=${room}`);
-  ws.onopen = () => send({ t: "join", name });
+  ws.onopen = () => send({ t: "join", name, token: loadToken() });
   ws.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as ServerMsg);
   ws.onclose = () => {
     if (myId) toast("Disconnected. Refresh the page to rejoin.", true);
   };
 }
+
+// closing the page on purpose: the server saves the farm right away
+window.addEventListener("pagehide", () => send({ t: "leave" }));
 
 function send(msg: ClientMsg): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -72,6 +88,7 @@ function onMessage(msg: ServerMsg): void {
   switch (msg.t) {
     case "welcome":
       myId = msg.id;
+      try { localStorage.setItem("nf-token", msg.token); } catch { /* private mode */ }
       $("join").hidden = true;
       $("hud").hidden = false;
       buildSeedButtons();
@@ -80,6 +97,7 @@ function onMessage(msg: ServerMsg): void {
       break;
     case "reject":
       $("error").textContent = msg.reason;
+      if (myId) toast(msg.reason, true);
       break;
     case "state":
       if (state && state.phase !== msg.phase) {
