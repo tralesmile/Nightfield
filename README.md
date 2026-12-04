@@ -54,6 +54,8 @@ URL_BASE=ws://localhost:3003 node scripts/bots-test.mjs
 
 ## Hosting it online
 
+**New to hosting?** [docs/HOSTING.md](docs/HOSTING.md) walks through putting the game online on Render step by step, no command line needed.
+
 The server is one Node process with no runtime dependencies: it serves the page, the WebSocket and the saves. Villages live in memory, so run **one instance** (not several behind a load balancer) and keep it running. Player saves go in `DATA_DIR` (default `data/`): put that on a persistent disk or the farms reset on each deploy. The server listens on `PORT` and saves everyone on SIGTERM, so restarts and deploys keep farms.
 
 **Docker (anywhere):**

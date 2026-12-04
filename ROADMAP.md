@@ -54,7 +54,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Background music for day and night, generated with Web Audio, following the mute button
 - [x] Spectator view for caught raiders: follow other players until dawn instead of waiting
 - [x] Bots fill small villages so two friends still get a full night (bots leave when real players join)
-- [ ] Hosting walkthrough: a step-by-step guide to put the game online (partly: needs the user to create the hosting account and deploy)
+- [x] Hosting walkthrough: a step-by-step guide to put the game online (partly: docs/HOSTING.md is written; needs the user to create the Render account and deploy)
 
 ## Final polish
 
