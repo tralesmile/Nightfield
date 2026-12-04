@@ -37,10 +37,54 @@ const ripples: { kind: string; x: number; y: number; t0: number }[] = [];
 const params = new URLSearchParams(location.search);
 const roomInput = $<HTMLInputElement>("room");
 const nameInput = $<HTMLInputElement>("name");
-roomInput.value = (params.get("room") ?? randomCode()).toUpperCase();
+roomInput.value = (params.get("room") ?? "").toUpperCase();
 nameInput.value = loadName();
-$("play").addEventListener("click", start);
-nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") start(); });
+const cleanCode = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
+$("play").addEventListener("click", () => {
+  if (!cleanCode(roomInput.value)) { $("error").textContent = "Type a village code, or pick a public village."; return; }
+  start(roomInput.value);
+});
+$("create").addEventListener("click", () => start(randomCode()));
+for (const el of [nameInput, roomInput]) {
+  el.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    if (cleanCode(roomInput.value)) start(roomInput.value);
+    else start(publicPick());
+  });
+}
+
+// the public village list refreshes every few seconds while the home screen is open
+interface PublicRoom { code: string; players: number; max: number; phase: string }
+let publics: PublicRoom[] = [];
+function publicPick(): string {
+  return publics.find((r) => r.players < r.max)?.code ?? "PUBLIC-1";
+}
+async function refreshPublics(): Promise<void> {
+  if (myId) return;
+  try {
+    const res = await fetch("/api/rooms", { cache: "no-store" });
+    publics = ((await res.json()) as { rooms: PublicRoom[] }).rooms;
+  } catch {
+    $("publics").innerHTML = `<p class="hint">Cannot reach the server.</p>`;
+    return;
+  }
+  const box = $("publics");
+  box.innerHTML = "";
+  for (const r of publics) {
+    const row = document.createElement("div");
+    const full = r.players >= r.max;
+    row.className = `village${full ? " full" : ""}`;
+    row.innerHTML = `<b>${r.code}</b><span class="ph ${r.phase}">${r.phase}</span><span class="count">${r.players}/${r.max}</span>`;
+    const b = document.createElement("button");
+    b.textContent = full ? "Full" : "Join";
+    b.disabled = full;
+    b.addEventListener("click", () => start(r.code));
+    row.appendChild(b);
+    box.appendChild(row);
+  }
+}
+void refreshPublics();
+const publicTimer = window.setInterval(() => { if (myId) clearInterval(publicTimer); else void refreshPublics(); }, 3000);
 
 function randomCode(): string {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -71,10 +115,11 @@ let replaced = false; // another tab took over this account: do not reconnect
 let lostAt = 0; // when the connection dropped (ms), 0 while connected
 let retryTimer = 0;
 
-function start(): void {
+function start(code: string): void {
+  if (joined) return;
   unlockAudio();
   const name = nameInput.value.trim() || "Farmer";
-  const room = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || randomCode();
+  const room = cleanCode(code) || randomCode();
   saveName(name);
   history.replaceState(null, "", `?room=${room}`);
   joined = { name, room };
@@ -125,6 +170,7 @@ function onMessage(msg: ServerMsg): void {
     case "reject":
       $("error").textContent = msg.reason;
       if (myId) { toast(msg.reason, true); replaced = true; }
+      else { joined = null; void refreshPublics(); } // e.g. the village is full: pick another
       break;
     case "state":
       if (state && state.phase !== msg.phase) {
@@ -584,8 +630,9 @@ function buildBackground(): HTMLCanvasElement {
   }
   // the path is 100 px tall: trim the tiles back to grass above and below it
   for (let x = FOREST_W; x < WORLD_W; x += TILE) {
-    g.drawImage(grassTile(1), 0, 0, 20, 5, x, 440, TILE, 10);
-    g.drawImage(grassTile(0), 0, 0, 20, 5, x, 570, TILE, 10);
+    const v = (x / TILE) % 2;
+    g.drawImage(grassTile(v), 0, 0, 20, 15, x, 440, TILE, 30);
+    g.drawImage(grassTile(1 - v), 0, 5, 20, 15, x, 570, TILE, 30);
   }
   g.fillStyle = "#8f7a4e";
   g.fillRect(FOREST_W, 468, WORLD_W - FOREST_W, 2);

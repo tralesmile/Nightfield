@@ -103,5 +103,10 @@ check(old.events.some((e) => e.includes("Level 2!") && e.includes("Corn")), "lev
 check(old.fx.some((f) => f.kind === "level"), "level-up sound");
 old.send({ t: "leave" });
 
+// home screen: the public village list (private codes like this test's are not listed)
+const http = (process.env.URL_BASE ?? "ws://localhost:3000").replace(/^ws/, "http");
+const pubs = (await (await fetch(`${http}/api/rooms`)).json()).rooms;
+check(pubs.some((r) => r.code === "PUBLIC-1" && r.max === 8) && !pubs.some((r) => r.code === ROOM), `public villages listed, private ones not (${pubs.map((r) => r.code + " " + r.players).join(", ")})`);
+
 anon.send({ t: "leave" });
 finish([anon, back]);

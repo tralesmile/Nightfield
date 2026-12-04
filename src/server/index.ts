@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
+import { MAX_PLAYERS } from "../shared/config.js";
 import { acceptUpgrade } from "./ws.js";
 import { cleanToken, DATA_DIR } from "./store.js";
 
@@ -23,17 +24,30 @@ const TYPES: Record<string, string> = {
 const rooms = new Map<string, Room>();
 
 function roomCode(raw: string | null): string {
-  const code = (raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-  return code || "PUBLIC";
+  const code = (raw ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
+  return code || "PUBLIC-1";
+}
+
+/** Public villages are the ones named PUBLIC-<n>; every other code is private (not listed). */
+const isPublic = (code: string) => /^PUBLIC-\d+$/.test(code);
+
+function publicRooms(): { code: string; players: number; max: number; phase: string }[] {
+  const list = [...rooms.values()]
+    .filter((r) => isPublic(r.code))
+    .map((r) => ({ code: r.code, players: r.humanCount, max: MAX_PLAYERS, phase: r.phaseName }));
+  if (!list.some((r) => r.code === "PUBLIC-1")) list.push({ code: "PUBLIC-1", players: 0, max: MAX_PLAYERS, phase: "day" });
+  return list.sort((a, b) => Number(a.code.slice(7)) - Number(b.code.slice(7)));
+}
+
+function json(res: import("node:http").ServerResponse, body: unknown): void {
+  res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
 }
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.pathname === "/health") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
-    return;
-  }
+  if (url.pathname === "/health") return json(res, { ok: true, rooms: rooms.size });
+  if (url.pathname === "/api/rooms") return json(res, { rooms: publicRooms() });
   const rel = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
   const file = normalize(join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) {

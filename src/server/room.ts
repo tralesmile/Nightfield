@@ -121,6 +121,10 @@ export class Room {
     this.rollWeather();
   }
 
+  get phaseName(): Phase {
+    return this.phase;
+  }
+
   get humanCount(): number {
     let n = 0;
     for (const p of this.players.values()) if (!p.bot) n++;

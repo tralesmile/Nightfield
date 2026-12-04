@@ -10,7 +10,21 @@ button:active { transform: translateY(1px); }
 .panel .tag { margin: -6px 0 6px; color: #b8c4e0; }
 .panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #b8c4e0; }
 .panel input { font: inherit; font-size: 16px; padding: 10px; border-radius: 8px; border: 1px solid #3b4766; background: #0f1524; color: #fff; }
-.panel #play { padding: 12px; font-size: 18px; }
+.panel #play { padding: 10px 16px; font-size: 16px; }
+.panel h3 { margin: 4px 0 -4px; font-size: 14px; color: #f4d35e; }
+.panel .joinrow { display: flex; gap: 8px; }
+.panel .joinrow input { flex: 1; min-width: 0; text-transform: uppercase; }
+.panel button.ghost { background: #26314a; color: #fff; }
+.panel button.big { padding: 12px; font-size: 18px; }
+#publics { display: flex; flex-direction: column; gap: 6px; max-height: 32vh; overflow-y: auto; }
+.village { display: flex; align-items: center; gap: 8px; background: #1b2338; border-radius: 10px; padding: 6px 6px 6px 10px; font-size: 14px; }
+.village b { flex: 1; }
+.village .count { color: #b8c4e0; font-size: 13px; }
+.village .ph { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #26314a; }
+.village .ph.night { color: #9db8ff; }
+.village .ph.day { color: #f4d35e; }
+.village button { padding: 5px 12px; font-size: 13px; }
+.village.full { opacity: .5; }
 .panel .hint { margin: 0; font-size: 12px; color: #8a96b3; }
 .error { color: #ff8a80; margin: 0; min-height: 1em; font-size: 13px; }
 
