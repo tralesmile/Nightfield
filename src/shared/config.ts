@@ -258,3 +258,24 @@ export const COSMETICS: Cosmetic[] = [
   { id: "fence:hedge", kind: "fence", name: "Hedge", cost: 100, color: "#2f6e2a" },
   { id: "fence:stone", kind: "fence", name: "Stone wall", cost: 140, color: "#9a9aa2" },
 ];
+
+// ---------- night modes ----------
+// Most nights are raids. Every third night is a special mode: Haunted Harvest, then Pet Chase, in turn.
+export type NightMode = "raid" | "haunted" | "pets";
+export const NIGHT_MODES: Record<NightMode, { name: string; blurb: string }> = {
+  raid: { name: "Raid night", blurb: "Raiders disguise themselves and steal ripe crops" },
+  haunted: { name: "Haunted Harvest", blurb: "One of you is secretly a ghost who withers crops. Vote them out at dawn!" },
+  pets: { name: "Pet Chase", blurb: "Raiders hide as farm animals among the real ones in the pens" },
+};
+/** The mode for a night (1, 2, 3...). Haunted Harvest needs HAUNTED_MIN_PLAYERS connected humans. */
+export function nightModeFor(night: number): NightMode {
+  if (night % 3 !== 0) return "raid";
+  return (night / 3) % 2 === 1 ? "haunted" : "pets";
+}
+export const HAUNTED_MIN_PLAYERS = 3;
+export const HAUNT_COOLDOWN = 10; // seconds between withers (divided in FAST mode)
+export const HAUNT_MAX = 6; // withers per night
+export const HAUNT_REWARD = 20; // coins per withered crop for a ghost who is not voted out
+export const VOTE_BOUNTY = 40; // coins for each farmer who voted for the ghost
+export const VOTE_SECONDS = 30; // the dawn vote after a haunted night (20 in FAST mode)
+export const ECTO_SECONDS = 4; // after withering, the ghost glows green in lantern light this long

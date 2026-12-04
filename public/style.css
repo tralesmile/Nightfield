@@ -184,3 +184,18 @@ body.discord .panel .joinrow input { pointer-events: none; opacity: .7; }
   #help { display: none; }
   #banner { top: 22%; font-size: 18px; }
 }
+
+/* Haunted Harvest: the dawn vote */
+#vote { position: absolute; right: 10px; top: 60px; width: min(300px, 92vw); pointer-events: auto; z-index: 4; border: 2px solid rgba(120, 255, 140, 0.5); }
+#vote h3 { display: flex; align-items: center; color: #9dffad; }
+#vote h3 small { margin-left: auto; color: #aab6d3; font-weight: 500; font-size: 12px; }
+#vote-list { display: flex; flex-direction: column; gap: 5px; }
+#vote-list button { display: flex; align-items: center; gap: 8px; background: #26314a; color: #fff; font-weight: 500; padding: 8px 10px; text-align: left; border: 2px solid transparent; }
+#vote-list button b { flex: 1; font-weight: 600; }
+#vote-list button.on { border-color: #9dffad; background: #2c4a3a; }
+#vote-list .n { font-size: 13px; letter-spacing: 1px; }
+#vote .note { margin: 8px 0 0; font-size: 11px; color: #8a96b3; }
+@media (hover: none) and (orientation: portrait) { #vote { right: 50%; transform: translateX(50%); top: auto; bottom: calc(130px + env(safe-area-inset-bottom)); } }
+@media (max-height: 500px) { #vote { top: 40px; max-height: calc(100vh - 50px); overflow-y: auto; } #vote-list button { padding: 5px 10px; } }
+#role { white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { #phase .modetag { display: none; } }

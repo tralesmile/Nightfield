@@ -32,7 +32,13 @@ node scripts/persist-test.mjs # accounts: same token, same farm (run against the
 FAST=1 DAY_S=15 NIGHT_S=20 BOTS=0 START_COINS=1000 npm start &
 node scripts/gear-test.mjs
 node scripts/shield-test.mjs   # beginner shield, over two nights (same server as gear-test)
+
+# Haunted Harvest (three players, two haunted nights with dawn votes):
+FAST=1 DAY_S=12 NIGHT_S=16 VOTE_S=10 BOTS=0 NIGHT_MODE=haunted PORT=3001 npm start &
+URL_BASE=ws://localhost:3001 node scripts/haunted-test.mjs
 ```
+
+`NIGHT_MODE=raid|haunted|pets` plays that night mode every night instead of the rotation, and `VOTE_S` sets the length of the dawn vote (test settings).
 
 `START_COINS` sets each new player's coins (a test setting).
 
@@ -140,6 +146,8 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 - A farm can lose at most 25% of its ripe crops per night (at least 1).
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
+- **Night modes:** nights 1 and 2 are raids; every third night is special, taking turns: **Haunted Harvest** (night 3, 9, 15...) and **Pet Chase** (night 6, 12...). Haunted Harvest needs 3 connected players; with fewer it becomes a Pet Chase. The top bar names the mode.
+- **Haunted Harvest:** no raiders and no bots. One player (whoever has waited longest) is secretly the **ghost**: everyone else sees a normal farmer. The ghost acts next to crops on other farms to **wither** them (6 a night, one every 10 seconds, the same per-farm cap of 25% of its crops, and the beginner shield applies). Everyone sees the green puff and hears the wail, and the owner is told. Just after a wither the ghost **glows green** for 4 seconds, but only to farmers whose lantern is on them. Dawn becomes a 30-second **vote** (20 in FAST mode): the player with the most votes (at least 2, no tie) is exorcised. If that is the ghost, the curse lifts and every withered crop grows back, and each farmer who voted for the ghost gets 40 coins and 25 XP. Otherwise the ghost is revealed and slips away with 20 coins per withered crop. Withered crops grow no more and are worth nothing; their owner clears them by day.
 - Dawn shows the best steal and the best catch.
 - **Day and night:** the last 25 seconds of the day fade to an orange dusk, night darkness deepens over its first seconds and lifts before dawn, and dawn fades from blue to warm light. Fireflies drift over the fields at night.
 - **Weather:** at the start of each day and each night there is a 25% chance of rain until the next phase (🌧 in the top bar). Rain makes crops grow twice as fast. Test setting: `RAIN=1` always rains, `RAIN=0` never.

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Item } from "../shared/types.js";
 
-export interface SavedCrop { tile: number; type: number; growth: number; mut: number; bonus: number }
+export interface SavedCrop { tile: number; type: number; growth: number; mut: number; bonus: number; withered?: boolean }
 
 export interface Profile {
   v: 1;

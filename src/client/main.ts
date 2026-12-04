@@ -3,14 +3,14 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, COSMETICS,
+  type DisguiseKind, NIGHT_MODES, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, COSMETICS,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
 import {
   blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
-  stallSprite, treeSprite, villagerSprite,
+  stallSprite, treeSprite, villagerSprite, witheredSprite,
 } from "./sprites.js";
 
 type State = Extract<ServerMsg, { t: "state" }>;
@@ -258,13 +258,13 @@ function onMessage(msg: ServerMsg): void {
       toast(msg.text, msg.big);
       break;
     case "fx": {
-      if (msg.kind === "bark" || msg.kind === "chime" || msg.kind === "trap") {
+      if (msg.kind === "bark" || msg.kind === "chime" || msg.kind === "trap" || msg.kind === "wither" || msg.kind === "exorcise") {
         ripples.push({ kind: msg.kind, x: msg.x, y: msg.y, t0: performance.now() / 1000 });
         if (ripples.length > 20) ripples.shift();
       }
       // farther away sounds quieter (your own chime always rings loud)
       const me = state?.players.find((p) => p.id === myId);
-      const d = me && msg.kind !== "chime" ? Math.hypot(msg.x - me.x, msg.y - me.y) : 0;
+      const d = me && msg.kind !== "chime" && msg.kind !== "exorcise" ? Math.hypot(msg.x - me.x, msg.y - me.y) : 0;
       play(msg.kind, clamp(1 - d / 1000, 0.25, 1));
       break;
     }
@@ -272,6 +272,30 @@ function onMessage(msg: ServerMsg): void {
 }
 
 // ---------- HUD ----------
+
+/** Haunted Harvest dawn: one button per farmer, with the votes so far. */
+function renderVote(): void {
+  const box = $("vote");
+  if (!state?.votes) { box.hidden = true; box.dataset.key = ""; return; }
+  box.hidden = false;
+  const people = state.players.filter((p) => !p.bot && p.id !== myId);
+  const mine = state.me.vote ?? "";
+  const key = JSON.stringify([people.map((p) => p.id), state.votes, mine, state.timeLeft]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const list = $("vote-list");
+  list.innerHTML = "";
+  for (const p of people) {
+    const b = document.createElement("button");
+    b.className = mine === p.id ? "on" : "";
+    const n = state.votes[p.id] ?? 0;
+    b.innerHTML = `<span class="dot" style="background:${p.color}"></span><b></b><span class="n">${"👻".repeat(n)}</span>`;
+    b.querySelector("b")!.textContent = p.name;
+    b.addEventListener("click", () => send({ t: "vote", id: mine === p.id ? "" : p.id }));
+    list.appendChild(b);
+  }
+  $("vote-time").textContent = `${state.timeLeft} s`;
+}
 
 /** Collection book: every crop in every mutation, found ones filled in. */
 function renderBook(): void {
@@ -375,8 +399,20 @@ function updateHud(): void {
   const me = state.players.find((p) => p.id === myId);
   const phase = $("phase");
   phase.className = state.phase;
-  phase.textContent = (state.phase === "day" ? `Day ${state.night + 1}` : state.phase === "night" ? `Night ${state.night}` : "Dawn") +
+  const phaseText = (state.phase === "day" ? `Day ${state.night + 1}` : state.phase === "night" ? `Night ${state.night}` : "Dawn") +
     (state.weather === "rain" ? " 🌧" : "");
+  const modeText = state.phase === "night" && state.mode !== "raid" ? NIGHT_MODES[state.mode].name : "";
+  if (phase.dataset.text !== phaseText + modeText) {
+    phase.dataset.text = phaseText + modeText;
+    phase.innerHTML = "";
+    phase.append(phaseText);
+    if (modeText) {
+      const tag = document.createElement("span");
+      tag.className = "modetag";
+      tag.textContent = ` · ${modeText}`;
+      phase.append(tag);
+    }
+  }
   phase.title = state.weather === "rain" ? "Raining: crops grow twice as fast" : "";
   const m = Math.floor(state.timeLeft / 60);
   const s = String(state.timeLeft % 60).padStart(2, "0");
@@ -391,7 +427,12 @@ function updateHud(): void {
   lvEl.title = `Level ${lv}: ${state.me.xp} XP, ${xpForLevel(lv + 1) - state.me.xp} to level ${lv + 1}`;
   const role = $("role");
   if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3`;
+  else if (me?.role === "ghost") {
+    const h = state.me.haunt;
+    role.textContent = `👻 Ghost · ${h && h.left > 0 ? (h.cd > 0 ? `wither in ${h.cd} s` : "wither crops on other farms") : "no strength left"} · ${h?.left ?? 0} left`;
+  } else if (me?.role === "farmer" && state.mode === "haunted") role.textContent = "Haunted Harvest · who glows green?";
   else if (me?.role === "farmer") role.textContent = "Farmer · light up raiders, then catch them";
+  else if (state.votes) role.textContent = "Vote: who is the ghost?";
   else role.textContent = "";
   $("seeds").querySelectorAll("button").forEach((b, i) => {
     b.classList.toggle("on", i === state!.me.seed);
@@ -451,6 +492,7 @@ function updateHud(): void {
       (b as HTMLButtonElement).disabled = own >= it.max || state!.me.coins < it.cost;
     });
   }
+  renderVote();
   if (!$("book").hidden) renderBook();
   if (!$("style").hidden) renderStyle();
   $("btn-book").textContent = `Book ${state.me.book.length}/${CROPS.length * MUTATIONS.length}`;
@@ -806,6 +848,13 @@ function drawWorld(t: number): void {
     const c = tileCenter(plot, tile);
     const crop = CROPS[type];
     const ripe = progress >= 100;
+    if (progress < 0) {
+      // withered by the ghost: a pale dead stalk on a sickly green smudge
+      ctx.fillStyle = "rgba(120, 255, 140, 0.18)";
+      ctx.beginPath(); ctx.ellipse(c.x, c.y + 8, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
+      blit(ctx, witheredSprite(), c.x, c.y - 2, 3);
+      continue;
+    }
     if (!ripe) {
       blit(ctx, sproutSprite(progress), c.x, c.y - 2, 3);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
@@ -948,7 +997,8 @@ function drawRipples(now: number): void {
     const r = ripples[i];
     const age = now - r.t0;
     if (age > 1.4) { ripples.splice(i, 1); continue; }
-    const color = r.kind === "bark" ? "255, 170, 60" : r.kind === "chime" ? "140, 200, 255" : "255, 80, 80";
+    const color = r.kind === "bark" ? "255, 170, 60" : r.kind === "chime" ? "140, 200, 255" : r.kind === "wither" ? "120, 255, 140"
+      : r.kind === "exorcise" ? "255, 255, 255" : "255, 80, 80";
     for (let k = 0; k < 3; k++) {
       const a = age - k * 0.18;
       if (a < 0) continue;
@@ -962,7 +1012,8 @@ function drawRipples(now: number): void {
     ctx.fillStyle = `rgb(${color})`;
     ctx.font = "bold 16px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText(r.kind === "bark" ? "WOOF!" : r.kind === "chime" ? "ding!" : "SNAP!", r.x, r.y - 30 - age * 20);
+    const word: Record<string, string> = { bark: "WOOF!", chime: "ding!", trap: "SNAP!", wither: "wooOOooo", exorcise: "BEGONE!" };
+    ctx.fillText(word[r.kind] ?? "", r.x, r.y - 30 - age * 20);
     ctx.globalAlpha = 1;
   }
 }
@@ -1038,7 +1089,7 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
     ctx.ellipse(pos.x, pos.y + 13, 15, 6, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  const look = p.role === "farmer" ? "farmer" : p.role === "raider" ? "raider" : "none";
+  const look = p.role === "farmer" || p.role === "ghost" ? "farmer" : p.role === "raider" ? "raider" : "none";
   const frame = p.moving && !p.stuck && !p.caught ? Math.floor(t * 9) : 0;
   const shirt = COSMETICS.find((c) => c.id === p.outfit)?.color ?? p.color;
   blit(ctx, playerSprite(shirt, look, frame, p.hat), pos.x, pos.y - 3, 2, Math.cos(p.face) < -0.05);
@@ -1096,7 +1147,7 @@ function drawDarkness(me: PlayerView, t: number, alpha = 0.88): void {
   const mePos = smooth.get(me.id) ?? me;
   hole(mePos.x, mePos.y, me.role === "raider" ? 110 : 80, 0.95);
   for (const p of state.players) {
-    if (p.role === "farmer" && !p.caught) cone(p, p.id === myId ? 1 : 0.55);
+    if ((p.role === "farmer" || p.role === "ghost") && !p.caught) cone(p, p.id === myId ? 1 : 0.55);
     if (p.carrying > 0 && !p.caught) hole((smooth.get(p.id) ?? p).x, (smooth.get(p.id) ?? p).y, 34, 0.8);
   }
   // ripe golden crops glow, which is why raiders want them
@@ -1126,6 +1177,23 @@ function drawLabels(me: PlayerView): void {
   ctx.textAlign = "center";
   ctx.font = "bold 12px system-ui";
   const night = state.phase === "night";
+  const now = performance.now() / 1000;
+  for (const p of state.players) {
+    if (!p.ecto) continue;
+    // Haunted Harvest: the ghost glows green in your lantern just after withering a crop
+    const pos = smooth.get(p.id) ?? p;
+    const g = ctx.createRadialGradient(pos.x, pos.y - 4, 4, pos.x, pos.y - 4, 34);
+    g.addColorStop(0, `rgba(120, 255, 140, ${0.55 + 0.2 * Math.sin(now * 8)})`);
+    g.addColorStop(1, "rgba(120, 255, 140, 0)");
+    ctx.fillStyle = g;
+    circle(pos.x, pos.y - 4, 34);
+    ctx.fillStyle = "rgba(170, 255, 180, 0.9)";
+    for (let i = 0; i < 5; i++) {
+      const a = now * 1.5 + i * 1.26;
+      const rise = (now * 0.8 + i * 0.2) % 1;
+      ctx.fillRect(pos.x + Math.cos(a) * 14 - 2, pos.y + 8 - rise * 40, 4, 4);
+    }
+  }
   for (const p of state.players) {
     const pos = smooth.get(p.id) ?? p;
     const isMe = p.id === myId;
@@ -1186,6 +1254,14 @@ function contextHint(me: PlayerView): string {
         return Math.hypot(c.x - me.x, c.y - me.y) < ACT_RANGE;
       });
       if (near) return `${act}: steal`;
+    }
+    if (me.role === "ghost") {
+      const near = state.crops.some(([pl, ti, , pr]) => {
+        if (pr < 0 || pl === me.plot) return false;
+        const c = tileCenter(pl, ti);
+        return Math.hypot(c.x - me.x, c.y - me.y) < ACT_RANGE;
+      });
+      if (near) return state.me.haunt?.cd ? `Wither in ${state.me.haunt.cd} s` : `${act}: wither`;
     }
     if (me.role === "farmer") {
       const target = state.players.some((o) => o.role === "raider" && !o.caught &&

@@ -1,7 +1,8 @@
 // Sound effects made with the Web Audio API: no audio files needed.
 
 export type Sfx =
-  | "plant" | "harvest" | "sell" | "steal" | "catch" | "bark" | "chime" | "trap" | "dawn" | "night" | "buy" | "level";
+  | "plant" | "harvest" | "sell" | "steal" | "catch" | "bark" | "chime" | "trap" | "dawn" | "night" | "buy" | "level"
+  | "wither" | "exorcise";
 
 let ac: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -120,6 +121,16 @@ export function play(sfx: Sfx, vol = 1): void {
     case "level":
       [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.08, 0.3, "square", v(0.14)));
       tone(1568, 0.42, 0.6, "triangle", v(0.25));
+      break;
+    case "wither":
+      // a ghostly downward wail
+      tone(620, 0, 0.7, "sine", v(0.28), 180);
+      tone(640, 0.05, 0.65, "sine", v(0.18), 200);
+      noise(0, 0.4, v(0.12), 400);
+      break;
+    case "exorcise":
+      [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.07, 0.35, "triangle", v(0.25)));
+      noise(0, 0.5, v(0.15), 5000);
       break;
     case "night":
       tone(196, 0, 0.8, "sine", v(0.35), 147);

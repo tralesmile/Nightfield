@@ -1,10 +1,11 @@
 // Messages between client and server (JSON over WebSocket).
 
-import type { DisguiseKind, GearKind, PropKind } from "./config.js";
+import type { DisguiseKind, GearKind, NightMode, PropKind } from "./config.js";
 
 export type Phase = "day" | "night" | "dawn";
 export type Weather = "clear" | "rain";
-export type Role = "none" | "farmer" | "raider";
+/** "ghost" is only ever sent to the ghost themself: everyone else sees a farmer. */
+export type Role = "none" | "farmer" | "raider" | "ghost";
 
 export interface Item {
   crop: number; // index into CROPS
@@ -34,9 +35,10 @@ export interface PlayerView {
   outfit: string;
   fence: string;
   away?: 1; // connection lost: waiting up to 60 s for them to come back
+  ecto?: 1; // Haunted Harvest: this farmer glows green in your lantern (they just withered a crop)
 }
 
-/** [plot, tile, cropIndex, progress 0-100, mutation index (0 until ripe)] */
+/** [plot, tile, cropIndex, progress 0-100 (-1 = withered by the ghost), mutation index (0 until ripe)] */
 export type CropView = [number, number, number, number, number];
 
 /** [x, y, face*100, moving 0/1] */
@@ -57,6 +59,8 @@ export interface MeView {
   book: string[]; // collection book: "crop:mutation" keys you have found
   xp: number;
   wardrobe: string[]; // cosmetic ids you own
+  haunt?: { cd: number; left: number }; // the ghost only: seconds until the next wither, withers left
+  vote?: string; // Haunted Harvest dawn: who you voted for ("" = nobody yet)
 }
 
 export type ServerMsg =
@@ -75,6 +79,8 @@ export type ServerMsg =
       villagers: VillagerView[];
       gear: GearView[];
       shop: { stock: number[]; restock: number }; // crop indices on sale, seconds to the next restock
+      mode: NightMode; // tonight's mode (or the last night's, by day)
+      votes?: Record<string, number>; // Haunted Harvest dawn: player id -> votes so far
       me: MeView;
     }
   | { t: "chat"; from: string; color: string; text: string }
@@ -83,7 +89,7 @@ export type ServerMsg =
   | { t: "fx"; kind: FxKind; x: number; y: number };
 
 /** Effects with a sound; bark, chime and trap also draw a ripple. */
-export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy" | "level";
+export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy" | "level" | "wither" | "exorcise";
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string } // token: the secret account token kept in localStorage
@@ -96,4 +102,5 @@ export type ClientMsg =
   | { t: "place"; kind: "trap" | "chime" }
   | { t: "cosmetic"; id: string } // buy (at the shop, by day) or wear / take off a cosmetic
   | { t: "leave" } // leaving on purpose (closing the page): save now, no reconnect wait
+  | { t: "vote"; id: string } // Haunted Harvest dawn: who you think the ghost is ("" takes your vote back)
   | { t: "chat"; text: string };

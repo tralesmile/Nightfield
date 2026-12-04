@@ -282,6 +282,11 @@ export function sproutSprite(progress: number): HTMLCanvasElement {
   return sprite(`sprout:${i}`, () => render(SPROUTS[i], { g: "#4fa83a", G: "#8fd46a", d: "#4a2e18" }));
 }
 
+/** A crop the ghost withered: the tall sprout in dead browns. */
+export function witheredSprite(): HTMLCanvasElement {
+  return sprite("withered", () => render(SPROUTS[2], { g: "#a89a72", G: "#d6cba0", d: "#2a1d10" }));
+}
+
 const RIPE: Record<string, Grid> = {
   carrot: [
     "..g..g.g..",

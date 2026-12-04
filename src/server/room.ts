@@ -9,6 +9,8 @@ import {
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
   WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, RAIN_CHANCE, RAIN_GROWTH, COSMETICS, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
+  type NightMode, NIGHT_MODES, nightModeFor, HAUNTED_MIN_PLAYERS, HAUNT_COOLDOWN, HAUNT_MAX, HAUNT_REWARD, VOTE_BOUNTY,
+  VOTE_SECONDS, ECTO_SECONDS,
 } from "../shared/config.js";
 import type {
   ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView, Weather,
@@ -27,6 +29,9 @@ const RAIN_SETTING = process.env.RAIN; // test setting: "1" always rains, "0" ne
 const TICK_MS = 50;
 const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
 const SAVE_EVERY = 60; // seconds between profile saves
+// test setting: NIGHT_MODE=raid|haunted|pets plays that mode every night (default: the rotation)
+const FORCED_MODE = (["raid", "haunted", "pets"] as const).find((m) => m === process.env.NIGHT_MODE);
+const VOTE_LEN = Number(process.env.VOTE_S) || (FAST ? 20 : VOTE_SECONDS);
 
 interface Player {
   id: string;
@@ -94,6 +99,7 @@ interface Crop {
   growth: number; // seconds grown
   mut: number;
   bonus: number; // multiplier from surviving nights
+  withered?: boolean; // Haunted Harvest: the ghost withered it (worth nothing; clear it by "harvesting")
 }
 
 interface Prop extends PropView {}
@@ -117,6 +123,14 @@ export class Room {
   private stock = rollStock();
   private restockLeft = RESTOCK_SECONDS / TIME_SCALE;
   private saveLeft = SAVE_EVERY;
+  // night modes
+  private mode: NightMode = "raid";
+  private ghostId = "";
+  private hauntCd = 0;
+  private hauntsLeft = 0;
+  private witheredTonight = 0;
+  private ecto = 0; // seconds the ghost still glows after a wither
+  private votes = new Map<string, string>(); // voter id -> suspect id
 
   constructor(readonly code: string, private onEmpty: () => void) {
     this.timer = setInterval(() => this.tick(TICK_MS / 1000), TICK_MS);
@@ -214,7 +228,7 @@ export class Room {
       const max = CROPS[c.type].grow;
       const growth = Math.min(max, (c.growth || 0) + awayS * TIME_SCALE);
       if (growth >= max && c.growth < max) ripened++;
-      this.crops.set(`${p.plot}:${c.tile}`, { type: c.type, growth, mut: c.mut || 0, bonus: c.bonus || 1 });
+      this.crops.set(`${p.plot}:${c.tile}`, { type: c.type, growth, mut: c.mut || 0, bonus: c.bonus || 1, ...(c.withered ? { withered: true } : {}) });
     }
     const r = plotRect(p.plot);
     for (let i = 0; i < Math.min(MAX_BALES, s.bales ?? 0); i++) {
@@ -228,7 +242,7 @@ export class Room {
     const farm = [];
     for (let t = 0; t < PLOT_COLS * PLOT_ROWS; t++) {
       const c = this.crops.get(`${p.plot}:${t}`);
-      if (c) farm.push({ tile: t, type: c.type, growth: c.growth, mut: c.mut, bonus: c.bonus });
+      if (c) farm.push({ tile: t, type: c.type, growth: c.growth, mut: c.mut, bonus: c.bonus, ...(c.withered ? { withered: true } : {}) });
     }
     // gear set around the plot goes back in the pocket; crops being carried home by a raider are lost
     const placed = (k: "trap" | "chime") => this.gear.filter((g) => g.owner === p.id && g.kind === k && !g.sprung).length;
@@ -270,7 +284,9 @@ export class Room {
     for (const key of [...this.crops.keys()]) if (key.startsWith(`${p.plot}:`)) this.crops.delete(key);
     this.props = this.props.filter((pr) => pr.owner !== p.id);
     this.gear = this.gear.filter((g) => g.owner !== p.id);
-    this.broadcast({ t: "event", text: `${p.name} left` });
+    this.votes.delete(p.id);
+    for (const [voter, suspect] of this.votes) if (suspect === p.id) this.votes.delete(voter);
+    this.broadcast({ t: "event", text: p.id === this.ghostId && this.phase === "night" ? `${p.name} left... and the haunting stopped.` : `${p.name} left` });
     if (this.humanCount === 0) {
       clearInterval(this.timer);
       this.onEmpty();
@@ -331,6 +347,9 @@ export class Room {
         if (p.socket) { p.socket.onClose = () => {}; p.socket.close(); }
         this.leave(p);
         break;
+      case "vote":
+        this.vote(p, String(msg.id ?? ""));
+        break;
       case "chat": {
         const t = cleanText(String(msg.text ?? ""), 120);
         if (t) this.broadcast({ t: "chat", from: p.name, color: p.color, text: t });
@@ -343,6 +362,8 @@ export class Room {
     if (this.phase === "day") return this.dayAct(p);
     if (this.phase === "night" && !p.caught) {
       if (p.role === "raider") this.steal(p);
+      else if (p.role === "ghost") this.haunt(p);
+      else if (p.role === "farmer" && this.mode === "haunted") this.tell(p, "No raiders tonight. Watch for the ghost's green glow and vote at dawn.");
       else if (p.role === "farmer") this.tryCatch(p);
     }
   }
@@ -373,6 +394,10 @@ export class Room {
       this.fx(p, "plant");
       this.addXp(p, XP.plant);
       return;
+    }
+    if (crop.withered) {
+      this.crops.delete(key);
+      return this.tell(p, `You cleared away the withered ${CROPS[crop.type].name}.`);
     }
     if (crop.growth >= CROPS[crop.type].grow) {
       this.crops.delete(key);
@@ -550,7 +575,7 @@ export class Room {
       const plot = Number(plotS);
       const owner = this.ownerOf(plot);
       if (!owner || owner.id === p.id) continue;
-      if (crop.growth < CROPS[crop.type].grow) continue;
+      if (crop.growth < CROPS[crop.type].grow || crop.withered) continue;
       const c = tileCenter(plot, Number(tileS));
       const d = Math.hypot(c.x - p.x, c.y - p.y);
       if (d < ACT_RANGE && (!best || d < best.d)) best = { key, plot, d };
@@ -623,12 +648,14 @@ export class Room {
     // crops grow in every phase; FAST mode speeds growth up as much as the clock
     for (const crop of this.crops.values()) {
       const max = CROPS[crop.type].grow;
-      if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE * (this.weather === "rain" ? RAIN_GROWTH : 1));
+      if (crop.growth < max && !crop.withered) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE * (this.weather === "rain" ? RAIN_GROWTH : 1));
     }
 
     if (this.phase === "night") {
       this.moveVillagers(dt);
       this.updateGear(dt);
+      if (this.hauntCd > 0) this.hauntCd -= dt;
+      if (this.ecto > 0) this.ecto -= dt;
     }
 
     for (const p of [...this.players.values()]) {
@@ -689,7 +716,10 @@ export class Room {
   private nextPhase(): void {
     if (this.phase === "day") this.startNight();
     else if (this.phase === "night") this.startDawn();
-    else this.startDay();
+    else {
+      if (this.mode === "haunted") this.resolveVote();
+      this.startDay();
+    }
   }
 
   private startNight(): void {
@@ -698,20 +728,38 @@ export class Room {
     this.timeLeft = this.phaseLen = NIGHT_SECONDS;
     this.rollWeather();
     const humans = [...this.players.values()].filter((p) => !p.bot);
-    if (BOTS && humans.length < 2) this.addBot();
-    if (BOTS && humans.length < 4) this.addBot();
-
-    // raiders: about a third of the humans, longest-waiting first
-    const raiderCount = humans.length >= 3 ? Math.floor(humans.length / 3) : humans.length === 2 ? 1 : 0;
     // players whose connection dropped stay farmers (they cannot sneak while away)
     const order = humans.filter((p) => p.socket).sort((a, b) => a.lastRaidNight - b.lastRaidNight || Math.random() - 0.5);
-    const raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
 
-    this.villagers = Array.from({ length: VILLAGER_COUNT }, () => {
+    // tonight's mode: Haunted Harvest needs enough people to hold a vote, otherwise it is a Pet Chase
+    let mode = FORCED_MODE ?? nightModeFor(this.night);
+    if (mode === "haunted" && order.length < HAUNTED_MIN_PLAYERS) mode = FORCED_MODE === "haunted" ? "raid" : "pets";
+    this.mode = mode;
+    this.ghostId = "";
+    this.votes.clear();
+    this.witheredTonight = 0;
+    this.ecto = 0;
+    this.hauntCd = 0;
+    this.hauntsLeft = HAUNT_MAX;
+
+    let raiders = new Set<string>();
+    if (mode === "haunted") {
+      // one secret ghost among the farmers, and no bots
+      this.ghostId = order[0].id;
+    } else {
+      if (BOTS && humans.length < 2) this.addBot();
+      if (BOTS && humans.length < 4) this.addBot();
+      // raiders: about a third of the humans, longest-waiting first
+      const raiderCount = humans.length >= 3 ? Math.floor(humans.length / 3) : humans.length === 2 ? 1 : 0;
+      raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
+    }
+
+    this.villagers = mode === "haunted" ? [] : Array.from({ length: VILLAGER_COUNT }, () => {
       const at = randomWaypoint();
       return { x: at.x, y: at.y, face: Math.random() * 6.28, target: randomWaypoint(), pause: Math.random() * 2 };
     });
 
+    if (mode !== "raid") this.broadcast({ t: "event", text: `${NIGHT_MODES[mode].name}! ${NIGHT_MODES[mode].blurb}`, big: true });
     for (const p of this.players.values()) {
       p.nightStolen = 0;
       p.nightCatches = 0;
@@ -727,45 +775,135 @@ export class Room {
         p.x = 40 + Math.random() * (FOREST_W - 60);
         p.y = 80 + Math.random() * (WORLD_H - 160);
       } else {
-        p.role = "farmer";
+        p.role = p.id === this.ghostId ? "ghost" : "farmer";
+        if (p.role === "ghost") p.lastRaidNight = this.night;
         const r = plotRect(p.plot);
         p.x = r.x + r.w / 2;
         p.y = r.y + r.h + 26;
       }
-      if (!p.bot) {
+      if (p.bot) continue;
+      if (p.role === "ghost") {
+        this.tell(p, `You are the GHOST. Nobody knows. Act next to crops on other farms to wither them (${HAUNT_MAX} at most), then blend in and survive the dawn vote.`, true);
+      } else if (mode === "haunted") {
+        this.tell(p, "A ghost hides among the farmers tonight. Watch who lingers where crops wither: the ghost glows green in your lantern just after. Vote at dawn.", true);
+      } else {
         this.tell(p, p.role === "raider"
           ? "You are a RAIDER. Hide as a prop (Q) or walk like a sleepwalker (V), steal ripe crops, run to the forest."
-          : "You are a FARMER. Use your lantern to spot raiders and catch them.", true);
+          : "You are a FARMER. Use your lantern to spot raiders and catch them.", mode === "raid");
       }
     }
 
-    // each farm can lose at most 25% of its ripe crops (at least one)
+    // each farm can lose at most 25% of its ripe crops (at least one); the ghost counts every crop
     this.stealLeft.clear();
     for (const p of humans) {
-      let ripe = 0;
+      let n = 0;
       for (const [key, crop] of this.crops) {
-        if (key.startsWith(`${p.plot}:`) && crop.growth >= CROPS[crop.type].grow) ripe++;
+        if (!key.startsWith(`${p.plot}:`) || crop.withered) continue;
+        if (mode === "haunted" || crop.growth >= CROPS[crop.type].grow) n++;
       }
-      this.stealLeft.set(p.plot, Math.max(1, Math.ceil(ripe * STEAL_CAP_SHARE)));
+      this.stealLeft.set(p.plot, Math.max(1, Math.ceil(n * STEAL_CAP_SHARE)));
     }
+  }
+
+  /** Haunted Harvest: the ghost withers the nearest crop on someone else's farm. */
+  private haunt(p: Player): void {
+    if (this.hauntsLeft <= 0) return this.tell(p, "You have no strength left to haunt tonight. Blend in!");
+    if (this.hauntCd > 0) return this.tell(p, `Gathering strength... ${Math.ceil(this.hauntCd)} s`);
+    let best: { key: string; plot: number; d: number } | null = null;
+    for (const [key, crop] of this.crops) {
+      if (crop.withered) continue;
+      const [plot, tile] = key.split(":").map(Number);
+      if (plot === p.plot || !this.ownerOf(plot)) continue;
+      const c = tileCenter(plot, tile);
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d < ACT_RANGE && (!best || d < best.d)) best = { key, plot, d };
+    }
+    if (!best) return this.tell(p, "Stand next to a crop on someone else's farm to wither it.");
+    const owner = this.ownerOf(best.plot)!;
+    if (this.level(p) >= SHIELD_LEVEL && this.level(owner) < SHIELD_LEVEL) {
+      return this.tell(p, `${owner.name} is a beginner (under level ${SHIELD_LEVEL}): veterans cannot haunt their farm.`);
+    }
+    const left = this.stealLeft.get(best.plot) ?? 0;
+    if (left <= 0) return this.tell(p, "This farm has suffered enough tonight. Try another.");
+    const crop = this.crops.get(best.key)!;
+    crop.withered = true;
+    this.stealLeft.set(best.plot, left - 1);
+    this.hauntsLeft--;
+    this.hauntCd = HAUNT_COOLDOWN / TIME_SCALE;
+    this.ecto = ECTO_SECONDS;
+    this.witheredTonight++;
+    const [plot, tile] = best.key.split(":").map(Number);
+    const c = tileCenter(plot, tile);
+    this.broadcast({ t: "fx", kind: "wither", x: Math.round(c.x), y: Math.round(c.y) });
+    this.tell(owner, `Something withered your ${CROPS[crop.type].name}!`);
+    this.broadcast({ t: "event", text: `A ${CROPS[crop.type].name} withered on ${owner.name}'s farm...` });
+  }
+
+  /** Haunted Harvest dawn: a vote for who the ghost is ("" takes it back). */
+  private vote(p: Player, id: string): void {
+    if (this.phase !== "dawn" || this.mode !== "haunted" || p.bot) return;
+    if (!id) { this.votes.delete(p.id); return; }
+    const suspect = this.players.get(id);
+    if (!suspect || suspect.bot || suspect.id === p.id) return;
+    this.votes.set(p.id, id);
+    // everyone has voted: count them in a moment
+    const voters = [...this.players.values()].filter((o) => !o.bot && o.socket);
+    if (voters.every((o) => this.votes.has(o.id))) this.timeLeft = Math.min(this.timeLeft, 2);
+  }
+
+  /** The most votes (at least 2, no tie) exorcises that player. Catching the ghost lifts the curse. */
+  private resolveVote(): void {
+    const ghost = this.players.get(this.ghostId);
+    this.mode = "raid";
+    this.ghostId = "";
+    if (!ghost) { this.votes.clear(); return; }
+    const tally = new Map<string, number>();
+    for (const s of this.votes.values()) tally.set(s, (tally.get(s) ?? 0) + 1);
+    const ranked = [...tally.entries()].sort((a, b) => b[1] - a[1]);
+    const top = ranked[0];
+    const picked = top && top[1] >= 2 && (!ranked[1] || ranked[1][1] < top[1]) ? this.players.get(top[0]) : undefined;
+    if (picked?.id === ghost.id) {
+      let revived = 0;
+      for (const crop of this.crops.values()) if (crop.withered) { crop.withered = false; revived++; }
+      const winners = [...this.votes.entries()].filter(([, s]) => s === ghost.id).map(([v]) => this.players.get(v)).filter((v): v is Player => !!v);
+      for (const w of winners) {
+        w.coins += VOTE_BOUNTY;
+        this.addXp(w, XP.catch);
+      }
+      this.broadcast({ t: "event", text: `The village exorcised ${ghost.name}: they were the ghost! The curse lifts${revived ? ` and ${revived} withered crop${revived > 1 ? "s" : ""} grow back` : ""}. ${winners.length} farmer${winners.length === 1 ? "" : "s"} got ${VOTE_BOUNTY} coins.`, big: true });
+      this.broadcast({ t: "fx", kind: "exorcise", x: Math.round(ghost.x), y: Math.round(ghost.y) });
+    } else {
+      const reward = this.witheredTonight * HAUNT_REWARD;
+      ghost.coins += reward;
+      this.addXp(ghost, this.witheredTonight * XP.steal);
+      const wrong = picked ? `${picked.name} was not the ghost! ` : "The village could not agree. ";
+      this.broadcast({ t: "event", text: `${wrong}The ghost was ${ghost.name}, who slips away with ${reward} coins.`, big: true });
+    }
+    this.votes.clear();
   }
 
   private startDawn(): void {
     this.phase = "dawn";
-    this.timeLeft = this.phaseLen = PHASE_SECONDS.dawn; // dawn is short in every mode
+    // dawn is short, except after a haunted night: then the village votes
+    this.timeLeft = this.phaseLen = this.mode === "haunted" ? VOTE_LEN : PHASE_SECONDS.dawn;
     this.villagers = [];
     this.gear = this.gear.filter((g) => !g.sprung);
     const all = [...this.players.values()];
     const thief = all.reduce<Player | null>((b, p) => (p.nightStolen > (b?.nightStolen ?? 0) ? p : b), null);
     const catcher = all.reduce<Player | null>((b, p) => (p.nightCatches > (b?.nightCatches ?? 0) ? p : b), null);
     const lines = [`Dawn of day ${this.night + 1}.`];
-    lines.push(thief ? `Best steal: ${thief.name} (${thief.nightStolen} coins)` : "Nothing was stolen!");
-    lines.push(catcher ? `Best catch: ${catcher.name} (${catcher.nightCatches})` : "No raiders were caught.");
+    if (this.mode === "haunted") {
+      lines.push(`${this.witheredTonight} crop${this.witheredTonight === 1 ? "" : "s"} withered in the night.`);
+      lines.push(this.players.has(this.ghostId) ? "Vote: who is the ghost?" : "The ghost has fled.");
+    } else {
+      lines.push(thief ? `Best steal: ${thief.name} (${thief.nightStolen} coins)` : "Nothing was stolen!");
+      lines.push(catcher ? `Best catch: ${catcher.name} (${catcher.nightCatches})` : "No raiders were caught.");
+    }
     this.broadcast({ t: "event", text: lines.join("  ·  "), big: true });
 
     // crops left in the field overnight get the moonlight bonus
     for (const crop of this.crops.values()) {
-      if (crop.growth >= CROPS[crop.type].grow) crop.bonus *= MOONLIGHT_BONUS;
+      if (crop.growth >= CROPS[crop.type].grow && !crop.withered) crop.bonus *= MOONLIGHT_BONUS;
     }
     for (const p of all) {
       if (p.bot) this.players.delete(p.id);
@@ -862,7 +1000,7 @@ export class Room {
     let best = Infinity;
     let bestD = Infinity;
     for (const [key, crop] of this.crops) {
-      if (crop.growth < CROPS[crop.type].grow) continue;
+      if (crop.growth < CROPS[crop.type].grow || crop.withered) continue;
       const [plotS, tileS] = key.split(":");
       if ((this.stealLeft.get(Number(plotS)) ?? 0) <= 0) continue;
       const c = tileCenter(Number(plotS), Number(tileS));
@@ -916,7 +1054,8 @@ export class Room {
   private sendState(): void {
     const players: PlayerView[] = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, color: p.color, x: Math.round(p.x), y: Math.round(p.y),
-      face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
+      // the ghost is a farmer to everyone else
+      face: Math.round(p.face * 100) / 100, role: p.role === "ghost" ? "farmer" : p.role, disguise: p.disguise,
       moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught,
       stuck: p.stuck > 0, plot: p.plot,
       bot: p.bot, level: this.level(p), hat: p.wearing.hat, outfit: p.wearing.outfit, fence: p.wearing.fence, ...(!p.bot && !p.socket ? { away: 1 as const } : {}),
@@ -926,7 +1065,7 @@ export class Room {
       const [plot, tile] = key.split(":").map(Number);
       const progress = Math.floor((crop.growth / CROPS[crop.type].grow) * 100);
       // a mutation only shows once the crop is ripe
-      crops.push([plot, tile, crop.type, progress, progress >= 100 ? crop.mut : 0]);
+      crops.push(crop.withered ? [plot, tile, crop.type, -1, 0] : [plot, tile, crop.type, progress, progress >= 100 ? crop.mut : 0]);
     }
     const villagers: VillagerView[] = this.villagers.map((v) => [
       Math.round(v.x), Math.round(v.y), Math.round(v.face * 100), v.pause > 0 ? 0 : 1,
@@ -935,8 +1074,10 @@ export class Room {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
       phaseLen: Math.round(this.phaseLen), weather: this.weather,
       night: this.night, players, crops, props: this.props, villagers,
-      shop: { stock: this.stock, restock: Math.ceil(this.restockLeft) },
+      shop: { stock: this.stock, restock: Math.ceil(this.restockLeft) }, mode: this.mode,
+      ...(this.phase === "dawn" && this.mode === "haunted" ? { votes: this.tally() } : {}),
     };
+    const ghost = this.players.get(this.ghostId);
     const dogs: GearView[] = [];
     for (const p of this.players.values()) if (p.dog) dogs.push({ k: "dog", ...dogSpot(p.plot), plot: p.plot });
     for (const p of this.players.values()) {
@@ -949,10 +1090,27 @@ export class Room {
       }
       const owned: Record<string, number> = {};
       for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
+      // Haunted Harvest: you see your own true role, and the ghost's green glow only in your own lantern
+      let view = base.players;
+      if (ghost && (p.role === "ghost" || (this.ecto > 0 && this.phase === "night" && p.role === "farmer" && inLantern(p, ghost)))) {
+        view = base.players.map((v) => v.id !== ghost.id ? v : { ...v, ...(p.id === ghost.id ? { role: "ghost" as const } : {}), ...(this.ecto > 0 ? { ecto: 1 as const } : {}) });
+      }
+      const me = { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book], xp: p.xp, wardrobe: [...p.wardrobe] };
       send(p.socket, {
-        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book], xp: p.xp, wardrobe: [...p.wardrobe] },
+        ...base, players: view, gear,
+        me: {
+          ...me,
+          ...(p.role === "ghost" ? { haunt: { cd: Math.max(0, Math.ceil(this.hauntCd)), left: this.hauntsLeft } } : {}),
+          ...(base.votes ? { vote: this.votes.get(p.id) ?? "" } : {}),
+        },
       });
     }
+  }
+
+  private tally(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const s of this.votes.values()) out[s] = (out[s] ?? 0) + 1;
+    return out;
   }
 
   private broadcast(msg: ServerMsg): void {
