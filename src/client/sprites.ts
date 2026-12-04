@@ -276,9 +276,26 @@ const SPROUTS: Grid[] = [
   ],
 ];
 
-/** A growing crop: three stages by progress. */
+const SEED_MOUND: Grid = [
+  "..........",
+  "..........",
+  "..........",
+  "..........",
+  "..........",
+  "..........",
+  "....s.....",
+  "...dddd...",
+  "..dDDDDd..",
+  "..........",
+];
+
+/** Growth stage of a crop that is not ripe yet: 0 seed, 1 sprout, 2 leafy (ripe is stage 3). */
+export const growthStage = (progress: number) => (progress >= 100 ? 3 : progress < 25 ? 0 : progress < 55 ? 1 : 2);
+
+/** A growing crop: a seed mound, a sprout, then a leafy plant. */
 export function sproutSprite(progress: number): HTMLCanvasElement {
-  const i = progress < 34 ? 0 : progress < 67 ? 1 : 2;
+  const i = growthStage(progress);
+  if (i === 0) return sprite("sprout:seed", () => render(SEED_MOUND, { s: "#8fd46a", d: "#5a3a22", D: "#4a2e18" }));
   return sprite(`sprout:${i}`, () => render(SPROUTS[i], { g: "#4fa83a", G: "#8fd46a", d: "#4a2e18" }));
 }
 
@@ -499,14 +516,40 @@ export function pathTile(variant: number): HTMLCanvasElement {
   });
 }
 
+/** One tile of a raised bed: a mounded soil row with a lit top, a shaded front face and a furrow. */
 export function soilTile(owned: boolean): HTMLCanvasElement {
-  return noiseTile(`soil:${owned}`, owned ? "#6e4a2c" : "#7d6a52", [[owned ? "#5a3a22" : "#6c5a44", 30], [owned ? "#86603c" : "#8e7b62", 14]], 3, (g) => {
-    // tilled furrows
-    g.fillStyle = owned ? "#4f321c" : "#64523e";
-    for (const y of [5, 11, 17]) g.fillRect(2, y, 16, 1);
-    g.fillStyle = owned ? "#8a6440" : "#968369";
-    for (const y of [4, 10, 16]) g.fillRect(2, y, 16, 1);
+  return sprite(`soil:${owned}`, () => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 20;
+    const g = c.getContext("2d")!;
+    const top = owned ? "#7a5232" : "#867259", topL = owned ? "#8d633d" : "#958268", face = owned ? "#5c3b21" : "#6e5d48";
+    const furrow = owned ? "#3f2814" : "#584a3a";
+    g.fillStyle = furrow; g.fillRect(0, 0, 20, 20);
+    g.fillStyle = top; g.fillRect(0, 2, 20, 12);
+    g.fillStyle = topL; g.fillRect(0, 2, 20, 2);
+    g.fillStyle = face; g.fillRect(0, 14, 20, 3);
+    let seed = 5;
+    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = rnd() < 0.5 ? (owned ? "#6a4428" : "#7a6650") : (owned ? "#9a7048" : "#a08d72");
+      g.fillRect(Math.floor(rnd() * 20), 4 + Math.floor(rnd() * 10), 1, 1);
+    }
+    g.fillStyle = owned ? "#4a301a" : "#605040";
+    for (let i = 0; i < 6; i++) g.fillRect(Math.floor(rnd() * 19), 15, 2, 1);
+    return c;
   });
+}
+
+/** A wooden plank border piece for plot frames (8x6), lit on top. */
+export function plankSprite(): HTMLCanvasElement {
+  return sprite("plank", () => render([
+    "oooooooo",
+    "WwwwwwWW",
+    "wwWwwwww",
+    "wwwwwnww",
+    "dddddddd",
+    "oooooooo",
+  ], { o: "#3a2414", W: "#b98a52", w: "#a3743f", d: "#7a5230", n: "#5a3a20" }));
 }
 
 // ---------- plot fences (cosmetic) ----------

@@ -10,7 +10,7 @@ import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
 import { buildBackground, NIGHT_LIGHTS } from "./world.js";
 import {
-  blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
+  blit, dogSprite, fenceSprite, growthStage, plankSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite, witheredSprite, animalSprite,
 } from "./sprites.js";
 
@@ -794,12 +794,25 @@ function drawWorld(t: number): void {
   for (let i = 0; i < 8; i++) {
     const r = plotRect(i);
     const owner = owners.get(i);
-    // a wooden border, then tilled soil tiles
-    ctx.fillStyle = owner ? "#5a3a1e" : "rgba(90, 58, 30, 0.45)";
-    ctx.fillRect(r.x - 6, r.y - 6, r.w + 12, r.h + 12);
-    ctx.fillStyle = owner ? "#8f6638" : "rgba(143, 102, 56, 0.45)";
-    ctx.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
-    ctx.globalAlpha = owner ? 1 : 0.55;
+    // a soft shadow, a plank frame, then the raised soil rows
+    ctx.globalAlpha = owner ? 1 : 0.5;
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.fillRect(r.x - 4, r.y + r.h + 6, r.w + 14, 6);
+    ctx.fillRect(r.x + r.w + 6, r.y + 2, 6, r.h + 6);
+    ctx.fillStyle = "#3a2414";
+    ctx.fillRect(r.x - 8, r.y - 8, r.w + 16, r.h + 16);
+    const plank = plankSprite();
+    ctx.save();
+    ctx.beginPath(); ctx.rect(r.x - 8, r.y - 8, r.w + 16, r.h + 16); ctx.clip();
+    for (let x = r.x - 8; x < r.x + r.w + 8; x += 16) {
+      ctx.drawImage(plank, x, r.y - 8, 16, 8);
+      ctx.drawImage(plank, x, r.y + r.h, 16, 8);
+    }
+    for (let y = r.y - 8; y < r.y + r.h + 8; y += 16) {
+      ctx.save(); ctx.translate(r.x - 8, y); ctx.rotate(Math.PI / 2); ctx.drawImage(plank, 0, -8, 16, 8); ctx.restore();
+      ctx.save(); ctx.translate(r.x + r.w + 8, y); ctx.rotate(Math.PI / 2); ctx.drawImage(plank, 0, 0, 16, 8); ctx.restore();
+    }
+    ctx.restore();
     for (let cx = 0; cx < PLOT_COLS; cx++) {
       for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.drawImage(soilTile(!!owner), r.x + cx * TILE, r.y + cy * TILE, TILE, TILE);
     }
@@ -835,8 +848,9 @@ function drawWorld(t: number): void {
       blit(ctx, witheredSprite(), c.x, c.y - 2, 3);
       continue;
     }
+    const pop = cropPop(plot, tile, growthStage(progress));
     if (!ripe) {
-      blit(ctx, sproutSprite(progress), c.x, c.y - 2, 3);
+      blitPop(sproutSprite(progress), c.x, c.y - 2, 3, pop);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fillRect(c.x - 14, c.y + 14, 28, 4);
       ctx.fillStyle = "#9be07a";
@@ -850,7 +864,7 @@ function drawWorld(t: number): void {
         ctx.fillStyle = g;
         circle(c.x, c.y, 22);
       }
-      blit(ctx, ripeSprite(crop.id, mut ? MUTATIONS[mut].color : crop.color), c.x, c.y, 3);
+      blitPop(ripeSprite(crop.id, mut ? MUTATIONS[mut].color : crop.color), c.x, c.y, 3, pop);
       if (mut === 1) {
         // frozen: pixel ice glints
         ctx.fillStyle = "#ffffff";
@@ -891,6 +905,25 @@ function drawWorld(t: number): void {
   // players
   const me = state.players.find((p) => p.id === myId);
   for (const p of state.players) drawPlayer(p, me, t);
+}
+
+/** When a crop reaches a new growth stage it pops: a quick squash-and-stretch bounce. */
+const cropStages = new Map<string, { stage: number; at: number }>();
+function cropPop(plot: number, tile: number, stage: number): number {
+  const key = `${plot}:${tile}`;
+  const now = performance.now();
+  const s = cropStages.get(key);
+  if (!s) { cropStages.set(key, { stage, at: stage === 0 ? now : 0 }); return stage === 0 ? 1 : 0; }
+  if (s.stage !== stage) { s.stage = stage; s.at = now; }
+  const k = (now - s.at) / 350;
+  return k < 1 ? 1 - k : 0;
+}
+function blitPop(img: HTMLCanvasElement, x: number, y: number, scale: number, pop: number): void {
+  if (pop <= 0) { blit(ctx, img, x, y, scale); return; }
+  const b = Math.sin(pop * Math.PI) * 0.35;
+  const w = img.width * scale * (1 - b * 0.5), h = img.height * scale * (1 + b);
+  const bottom = y + (img.height * scale) / 2;
+  ctx.drawImage(img, Math.round(x - w / 2), Math.round(bottom - h), w, h);
 }
 
 /** A cosmetic fence around a plot: rails along the top and bottom, posts down the sides. */
