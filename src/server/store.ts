@@ -22,6 +22,8 @@ export interface Profile {
   bales: number;
   farm: SavedCrop[];
   xp: number;
+  wardrobe?: string[]; // cosmetics owned
+  wearing?: { hat: string; outfit: string; fence: string };
   savedAt: number; // ms since epoch, for offline growth
 }
 

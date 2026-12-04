@@ -7,7 +7,7 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, RAIN_CHANCE, RAIN_GROWTH, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, RAIN_CHANCE, RAIN_GROWTH, COSMETICS, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
@@ -64,6 +64,8 @@ interface Player {
   book: Set<string>;
   xp: number;
   away: number; // seconds since the connection dropped (only counts while socket is null)
+  wardrobe: Set<string>;
+  wearing: { hat: string; outfit: string; fence: string };
 }
 
 interface Gear {
@@ -160,7 +162,7 @@ export class Room {
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
-      xp: 0, away: 0,
+      xp: 0, away: 0, wardrobe: new Set(), wearing: { hat: "", outfit: "", fence: "" },
     };
     const awayNote = saved ? this.restore(p, saved) : "";
     this.players.set(id, p);
@@ -201,6 +203,9 @@ export class Room {
     p.pocket = { trap: s.pocket?.trap ?? 0, chime: s.pocket?.chime ?? 0 };
     p.dog = !!s.dog;
     p.xp = Math.max(0, Math.floor(s.xp || 0));
+    p.wardrobe = new Set((s.wardrobe ?? []).filter((id) => COSMETICS.some((c) => c.id === id)));
+    const wear = (id: string | undefined) => (id && p.wardrobe.has(id) ? id : "");
+    p.wearing = { hat: wear(s.wearing?.hat), outfit: wear(s.wearing?.outfit), fence: wear(s.wearing?.fence) };
     // offline growth: crops kept growing while you were away (capped; sped up in FAST mode like the clock)
     const awayS = Math.max(0, Math.min(Date.now() - (s.savedAt || Date.now()), OFFLINE_GROWTH_CAP_H * 3600e3)) / 1000;
     let ripened = 0;
@@ -230,7 +235,8 @@ export class Room {
     return {
       v: 1, name: p.name, coins: p.coins, seeds: [...p.seeds], seed: p.seed, inv: [...p.inv],
       book: [...p.book], pocket: { trap: p.pocket.trap + placed("trap"), chime: p.pocket.chime + placed("chime") },
-      dog: p.dog, bales: this.props.filter((pr) => pr.owner === p.id).length, farm, xp: p.xp, savedAt: Date.now(),
+      dog: p.dog, bales: this.props.filter((pr) => pr.owner === p.id).length, farm, xp: p.xp,
+      wardrobe: [...p.wardrobe], wearing: { ...p.wearing }, savedAt: Date.now(),
     };
   }
 
@@ -317,6 +323,9 @@ export class Room {
         break;
       case "place":
         if (msg.kind === "trap" || msg.kind === "chime") this.placeGear(p, msg.kind);
+        break;
+      case "cosmetic":
+        this.cosmetic(p, String(msg.id));
         break;
       case "leave":
         if (p.socket) { p.socket.onClose = () => {}; p.socket.close(); }
@@ -442,6 +451,24 @@ export class Room {
     this.tell(p, `Level ${now}!${unlocks.length ? ` Unlocked: ${unlocks.join(", ")}.` : ""}`, true);
     this.fx(p, "level");
     this.broadcast({ t: "event", text: `${p.name} reached level ${now}` });
+  }
+
+  /** Buys a cosmetic (at the shop, by day), or wears / takes off one you own. */
+  private cosmetic(p: Player, id: string): void {
+    const c = COSMETICS.find((x) => x.id === id);
+    if (!c || p.bot) return;
+    if (!p.wardrobe.has(id)) {
+      if (this.phase !== "day") return this.tell(p, "The shop is closed at night");
+      if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) >= STATION_RANGE) return this.tell(p, "Walk to the shop first");
+      if (p.coins < c.cost) return this.tell(p, `${c.name} costs ${c.cost} coins`);
+      p.coins -= c.cost;
+      p.wardrobe.add(id);
+      this.fx(p, "buy");
+      this.tell(p, `Bought: ${c.name}. Looking good!`);
+      p.wearing[c.kind] = id;
+      return;
+    }
+    p.wearing[c.kind] = p.wearing[c.kind] === id ? "" : id;
   }
 
   private addToBook(p: Player, crop: number, mut: number): void {
@@ -778,7 +805,7 @@ export class Room {
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
       stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
-      xp: 0, away: 0,
+      xp: 0, away: 0, wardrobe: new Set(), wearing: { hat: "", outfit: "", fence: "" },
     };
     this.players.set(id, bot);
   }
@@ -892,7 +919,7 @@ export class Room {
       face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
       moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught,
       stuck: p.stuck > 0, plot: p.plot,
-      bot: p.bot, level: this.level(p), ...(!p.bot && !p.socket ? { away: 1 as const } : {}),
+      bot: p.bot, level: this.level(p), hat: p.wearing.hat, outfit: p.wearing.outfit, fence: p.wearing.fence, ...(!p.bot && !p.socket ? { away: 1 as const } : {}),
     }));
     const crops: CropView[] = [];
     for (const [key, crop] of this.crops) {
@@ -923,7 +950,7 @@ export class Room {
       const owned: Record<string, number> = {};
       for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
       send(p.socket, {
-        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book], xp: p.xp },
+        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book], xp: p.xp, wardrobe: [...p.wardrobe] },
       });
     }
   }

@@ -3,12 +3,12 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE,
+  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, COSMETICS,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import {
-  blit, dogSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
+  blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite,
 } from "./sprites.js";
 
@@ -253,6 +253,48 @@ showMute();
 window.addEventListener("pointerdown", unlockAudio);
 $("book-close").addEventListener("click", toggleBook);
 
+/** The style panel: buy cosmetics at the shop, and wear or take them off. */
+function renderStyle(): void {
+  if (!state) return;
+  const me = state.players.find((p) => p.id === myId);
+  const own = new Set(state.me.wardrobe);
+  const atShop = state.phase === "day" && !!me && Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE;
+  const key = `${[...own].join()}|${me?.hat}|${me?.outfit}|${me?.fence}|${state.me.coins}|${atShop}`;
+  const box = $("style-list");
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = "";
+  for (const [kind, title] of [["hat", "Hats"], ["outfit", "Outfit colours"], ["fence", "Plot fences"]] as const) {
+    const h = document.createElement("h4");
+    h.textContent = title;
+    box.appendChild(h);
+    for (const c of COSMETICS.filter((x) => x.kind === kind)) {
+      const row = document.createElement("div");
+      row.className = "style-row";
+      row.innerHTML = `<span class="sw" style="background:${c.color}"></span><b>${c.name}</b>`;
+      const b = document.createElement("button");
+      const wearing = me?.[kind] === c.id;
+      if (own.has(c.id)) {
+        b.textContent = wearing ? "Wearing" : kind === "fence" ? "Use" : "Wear";
+        b.className = wearing ? "wearing" : "owned";
+      } else {
+        b.textContent = `${c.cost}c`;
+        b.disabled = !atShop || state.me.coins < c.cost;
+        b.title = atShop ? "" : "Buy at the shop by day";
+      }
+      b.addEventListener("click", () => send({ t: "cosmetic", id: c.id }));
+      row.appendChild(b);
+      box.appendChild(row);
+    }
+  }
+}
+function toggleStyle(): void {
+  $("style").hidden = !$("style").hidden;
+  renderStyle();
+}
+$("btn-style").addEventListener("click", toggleStyle);
+$("style-close").addEventListener("click", toggleStyle);
+
 function buildShop(): void {
   const box = $("shop-items");
   box.innerHTML = "";
@@ -358,6 +400,7 @@ function updateHud(): void {
     });
   }
   if (!$("book").hidden) renderBook();
+  if (!$("style").hidden) renderStyle();
   $("btn-book").textContent = `Book ${state.me.book.length}/${CROPS.length * MUTATIONS.length}`;
   const pk = state.me.pocket;
   $("btn-trap").textContent = `Set trap ×${pk.trap}`;
@@ -691,6 +734,7 @@ function drawWorld(t: number): void {
       for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.drawImage(soilTile(!!owner), r.x + cx * TILE, r.y + cy * TILE, TILE, TILE);
     }
     ctx.globalAlpha = 1;
+    if (owner?.fence) drawFence(owner.fence, r);
     if (owner) {
       // beginners are shielded from veteran raiders
       const shield = owner.level < SHIELD_LEVEL ? "🛡 " : "";
@@ -761,6 +805,23 @@ function drawWorld(t: number): void {
   // players
   const me = state.players.find((p) => p.id === myId);
   for (const p of state.players) drawPlayer(p, me, t);
+}
+
+/** A cosmetic fence around a plot: rails along the top and bottom, posts down the sides. */
+function drawFence(id: string, r: { x: number; y: number; w: number; h: number }): void {
+  const rail = fenceSprite(id, "rail");
+  const post = fenceSprite(id, "post");
+  if (!rail || !post) return;
+  const x0 = r.x - 14;
+  const x1 = r.x + r.w + 14;
+  for (const y of [r.y - 24, r.y + r.h + 6]) {
+    for (let x = x0; x < x1; x += 8) ctx.drawImage(rail, x, y, 8, 16);
+    for (let x = x0; x <= x1 - 8; x += 32) ctx.drawImage(post, x, y, 8, 16);
+    ctx.drawImage(post, x1 - 8, y, 8, 16);
+  }
+  for (const x of [x0, x1 - 8]) {
+    for (let y = r.y - 12; y < r.y + r.h + 6; y += 12) ctx.drawImage(post, x, y, 8, 16);
+  }
 }
 
 function station(x: number, y: number, color: string, title: string, sub: string): void {
@@ -928,7 +989,8 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
   }
   const look = p.role === "farmer" ? "farmer" : p.role === "raider" ? "raider" : "none";
   const frame = p.moving && !p.stuck && !p.caught ? Math.floor(t * 9) : 0;
-  blit(ctx, playerSprite(p.color, look, frame), pos.x, pos.y - 3, 2, Math.cos(p.face) < -0.05);
+  const shirt = COSMETICS.find((c) => c.id === p.outfit)?.color ?? p.color;
+  blit(ctx, playerSprite(shirt, look, frame, p.hat), pos.x, pos.y - 3, 2, Math.cos(p.face) < -0.05);
   if (p.carrying > 0) {
     // a loot sack per stolen crop
     for (let i = 0; i < p.carrying; i++) {

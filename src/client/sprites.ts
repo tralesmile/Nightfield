@@ -115,19 +115,31 @@ const LEGS_STRIDE: Grid = [
 
 export type Look = "none" | "farmer" | "raider";
 
+/** Cosmetic hats: three rows that replace the top of the head. */
+const HATS: Record<string, { rows: Grid; pal: Palette }> = {
+  "hat:cap": { rows: ["...oooooo...", "..orrrrrro..", "..orrrrrRRRo"], pal: { r: "#d9433a", R: "#a32a22" } },
+  "hat:beanie": { rows: ["....oBo.....", "...oBBBBo...", "..oBbBbBbo.."], pal: { B: "#4f8de6", b: "#2f5fb0" } },
+  "hat:flowers": { rows: ["....oooo....", "...ohhhho...", "..FhYhFhYFo."], pal: { F: "#ff8fc8", Y: "#ffe066" } },
+  "hat:tophat": { rows: ["...oKKKKo...", "...oKRRKo...", ".ooKKKKKKoo."], pal: { K: "#2b2b33", R: "#c23a3a" } },
+  "hat:crown": { rows: ["..o.o..o.o..", "..oGoGGoGo..", "..oGGRGGGo.."], pal: { G: "#ffd700", R: "#d9433a" } },
+};
+
 /**
  * A player sprite (12x16), facing right. Frames 0-3 make the walk cycle (0 and 2 stand).
  * `outfit` is the shirt colour; `hatColor` overrides the farmer's straw hat.
  */
-export function playerSprite(outfit: string, look: Look, frame: number): HTMLCanvasElement {
+export function playerSprite(outfit: string, look: Look, frame: number, hat = ""): HTMLCanvasElement {
   const f = frame % 4;
-  return sprite(`p:${outfit}:${look}:${f}`, () => {
-    const head = look === "farmer" ? HAT : look === "raider" ? MASK : HEAD;
+  const cosmetic = look !== "raider" ? HATS[hat] : undefined; // raiders hide behind a mask, no hats
+  return sprite(`p:${outfit}:${look}:${f}:${cosmetic ? hat : ""}`, () => {
+    let head = look === "farmer" ? HAT : look === "raider" ? MASK : HEAD;
+    if (cosmetic) head = [...cosmetic.rows, ...HEAD.slice(3)];
     const torso = f === 3 ? TORSO_SWING : TORSO;
     const legs = f === 1 || f === 3 ? LEGS_STRIDE : LEGS_STAND;
     return render([...head, ...torso, ...legs], {
       o: OUT, h: "#6b4226", s: SKIN, e: "#1a1a1a", c: outfit, C: shade(outfit, 0.72),
       p: "#3d4b6e", b: "#2b1d14", y: "#ecd27a", Y: "#b8963c", m: "#1a1a1a", w: "#ffffff",
+      ...(cosmetic?.pal ?? {}),
     });
   });
 }
@@ -490,4 +502,31 @@ export function soilTile(owned: boolean): HTMLCanvasElement {
     g.fillStyle = owned ? "#8a6440" : "#968369";
     for (const y of [4, 10, 16]) g.fillRect(2, y, 16, 1);
   });
+}
+
+// ---------- plot fences (cosmetic) ----------
+
+const FENCES: Record<string, { post: Grid; rail: Grid; pal: Palette }> = {
+  "fence:picket": {
+    post: ["..o.", ".oWo", ".oWo", ".oWo", ".oWo", ".oWo", ".oWo", ".ooo"],
+    rail: ["....", "....", "WWWW", "SSSS", "....", "WWWW", "SSSS", "...."],
+    pal: { o: "#8a8676", W: "#f2efe6", S: "#c9c4b4" },
+  },
+  "fence:hedge": {
+    post: [".oo.", "oLDo", "oDLo", "oDDo", "oDLo", "oLDo", "oDDo", ".oo."],
+    rail: ["oooo", "LDLD", "DDLD", "DLDD", "LDDL", "DDLD", "DLDD", "oooo"],
+    pal: { o: "#1c4419", D: "#2f6e2a", L: "#4f9a3e" },
+  },
+  "fence:stone": {
+    post: ["oooo", "oGgo", "oggo", "oooo", "oGgo", "oggo", "oGgo", "oooo"],
+    rail: ["oooo", "Gggo", "gggo", "oooo", "ggGo", "gggo", "oooo", "...."],
+    pal: { o: "#5a5a62", G: "#c2c2ca", g: "#9a9aa2" },
+  },
+};
+
+/** A fence piece (4x8): a post, or a rail segment between posts. */
+export function fenceSprite(id: string, part: "post" | "rail"): HTMLCanvasElement | null {
+  const f = FENCES[id];
+  if (!f) return null;
+  return sprite(`fence:${id}:${part}`, () => render(f[part], f.pal));
 }

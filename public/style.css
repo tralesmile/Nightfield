@@ -112,3 +112,18 @@ button:active { transform: translateY(1px); }
 #level::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--xp, 0%); background: #7be37b; }
 .seedrow.locked { opacity: 0.6; }
 .seedrow .lock { margin-left: auto; font-size: 12px; color: #ffd27a; }
+
+/* cosmetics (style) panel */
+.card h3 .mini { float: right; padding: 2px 8px; font-size: 12px; background: #26314a; color: #fff; }
+#style { background: rgba(12, 17, 30, 0.97); z-index: 6; position: absolute; left: 50%; top: 60px; transform: translateX(-50%); width: min(380px, 94vw); max-height: calc(100vh - 140px); overflow-y: auto; pointer-events: auto; }
+#style h3 { display: flex; align-items: center; gap: 8px; }
+#style h3 .sub { flex: 1; color: #aab6d3; font-size: 11px; font-weight: 500; }
+#style h3 button { padding: 3px 10px; font-size: 12px; }
+#style h4 { margin: 8px 0 4px; font-size: 12px; color: #cfd6e6; text-transform: uppercase; letter-spacing: .5px; }
+.style-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; background: #1b2338; margin-bottom: 4px; font-size: 13px; }
+.style-row .sw { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.3); }
+.style-row b { flex: 1; font-weight: 600; }
+.style-row button { padding: 3px 10px; font-size: 12px; min-width: 70px; }
+.style-row button.wearing { background: #7be37b; }
+.style-row button.owned { background: #26314a; color: #fff; }
+.style-row button:disabled { opacity: .45; }

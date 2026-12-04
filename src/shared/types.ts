@@ -29,6 +29,10 @@ export interface PlayerView {
   plot: number; // -1 for bots
   bot: boolean;
   level: number;
+  /** Cosmetics worn: hat id, shirt colour, fence id ("" for none). */
+  hat: string;
+  outfit: string;
+  fence: string;
   away?: 1; // connection lost: waiting up to 60 s for them to come back
 }
 
@@ -52,6 +56,7 @@ export interface MeView {
   owned: Record<string, number>; // shop item id -> how many you have (placed + in pocket)
   book: string[]; // collection book: "crop:mutation" keys you have found
   xp: number;
+  wardrobe: string[]; // cosmetic ids you own
 }
 
 export type ServerMsg =
@@ -89,5 +94,6 @@ export type ClientMsg =
   | { t: "bale" }
   | { t: "buy"; item: string; n?: number } // item is a shop item id or "seed:<crop index>"
   | { t: "place"; kind: "trap" | "chime" }
+  | { t: "cosmetic"; id: string } // buy (at the shop, by day) or wear / take off a cosmetic
   | { t: "leave" } // leaving on purpose (closing the page): save now, no reconnect wait
   | { t: "chat"; text: string };

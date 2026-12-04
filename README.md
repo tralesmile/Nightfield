@@ -74,6 +74,7 @@ node scripts/shield-test.mjs   # beginner shield, over two nights (same server a
 - Dawn shows the best steal and the best catch.
 - **Day and night:** the last 25 seconds of the day fade to an orange dusk, night darkness deepens over its first seconds and lifts before dawn, and dawn fades from blue to warm light. Fireflies drift over the fields at night.
 - **Weather:** at the start of each day and each night there is a 25% chance of rain until the next phase (🌧 in the top bar). Rain makes crops grow twice as fast. Test setting: `RAIN=1` always rains, `RAIN=0` never.
+- **Cosmetics** (the shop's **Style ▸** button): hats (red cap 60, beanie 60, flower crown 90, top hat 150, golden crown 400), outfit colours (40 to 60) and plot fences (white picket 80, hedge 100, stone wall 140). Bought with coins at the shop by day, worn or taken off at any time, saved with your profile. They change looks only, nothing that wins a night, and raiders wear their mask instead of a hat.
 - **Pixel art:** every sprite (farmers with walk frames and hats or masks, crops at three growth stages and ripe, props, market stalls, trees, sleepwalkers, the guard dog, grass, path and soil tiles) is drawn in code from small letter grids onto offscreen canvases and scaled up without smoothing. No image files.
 - Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
 

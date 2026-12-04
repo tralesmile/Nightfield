@@ -28,7 +28,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Day/night transitions: dusk and dawn colour fades, fireflies at night, simple weather (rain doubles growth)
 - [x] Home screen: create village, join by code, list public villages with player counts
 - [x] Public servers: rooms named PUBLIC-1, PUBLIC-2... auto-fill up to 8 players
-- [ ] Cosmetics shop (hats, outfit colours, plot fences) bought with coins; nothing that wins a night
+- [x] Cosmetics shop (hats, outfit colours, plot fences) bought with coins; nothing that wins a night
 - [ ] Deployment files: Dockerfile, render.yaml or fly.toml, and a README section on hosting it online for free or cheap
 - [ ] Discord Activity build notes and an embedded-app entry page (no secrets committed)
 

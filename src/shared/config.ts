@@ -238,3 +238,23 @@ export function inLantern(
   while (diff < -Math.PI) diff += 2 * Math.PI;
   return Math.abs(diff) <= LANTERN_HALF_ANGLE;
 }
+
+// Cosmetics: bought with coins at the shop, purely for looks (nothing that wins a night).
+export type CosmeticKind = "hat" | "outfit" | "fence";
+export interface Cosmetic { id: string; kind: CosmeticKind; name: string; cost: number; color: string }
+export const COSMETICS: Cosmetic[] = [
+  { id: "hat:cap", kind: "hat", name: "Red cap", cost: 60, color: "#d9433a" },
+  { id: "hat:beanie", kind: "hat", name: "Beanie", cost: 60, color: "#4f8de6" },
+  { id: "hat:flowers", kind: "hat", name: "Flower crown", cost: 90, color: "#ff8fc8" },
+  { id: "hat:tophat", kind: "hat", name: "Top hat", cost: 150, color: "#2b2b33" },
+  { id: "hat:crown", kind: "hat", name: "Golden crown", cost: 400, color: "#ffd700" },
+  { id: "outfit:forest", kind: "outfit", name: "Forest green", cost: 40, color: "#3f7a3a" },
+  { id: "outfit:navy", kind: "outfit", name: "Navy blue", cost: 40, color: "#2f4a8a" },
+  { id: "outfit:plum", kind: "outfit", name: "Plum", cost: 40, color: "#7a3f7a" },
+  { id: "outfit:sun", kind: "outfit", name: "Sunflower", cost: 40, color: "#e6b82e" },
+  { id: "outfit:snow", kind: "outfit", name: "Snow white", cost: 60, color: "#e8e8ee" },
+  { id: "outfit:night", kind: "outfit", name: "Midnight", cost: 60, color: "#26262e" },
+  { id: "fence:picket", kind: "fence", name: "White picket fence", cost: 80, color: "#f2efe6" },
+  { id: "fence:hedge", kind: "fence", name: "Hedge", cost: 100, color: "#2f6e2a" },
+  { id: "fence:stone", kind: "fence", name: "Stone wall", cost: 140, color: "#9a9aa2" },
+];

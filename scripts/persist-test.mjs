@@ -101,7 +101,22 @@ await sleep(300);
 check(old.me().level === 2 && old.state.me.xp === 30, `level up at 30 XP (level ${old.me().level})`);
 check(old.events.some((e) => e.includes("Level 2!") && e.includes("Corn")), "level-up names what it unlocked");
 check(old.fx.some((f) => f.kind === "level"), "level-up sound");
+// cosmetics: buy an outfit colour at the shop, take it off, put it back on; a crown is too dear
+await old.moveTo(SHOP.x - 10, SHOP.y + 30, 10);
+const coins0 = old.state.me.coins;
+old.send({ t: "cosmetic", id: "outfit:forest" });
+await sleep(300);
+check(old.state.me.wardrobe.includes("outfit:forest") && old.me().outfit === "outfit:forest" && old.state.me.coins === coins0 - 40, "bought and wearing a Forest green outfit (40 coins)");
+old.send({ t: "cosmetic", id: "outfit:forest" });
+await sleep(250);
+check(old.me().outfit === "", "took it off");
+old.send({ t: "cosmetic", id: "outfit:forest" });
+old.send({ t: "cosmetic", id: "hat:crown" });
+await sleep(300);
+check(old.me().outfit === "outfit:forest" && old.me().hat === "" && old.state.me.coins === coins0 - 40, "wearing it again for free; the 400-coin crown is refused");
 old.send({ t: "leave" });
+await sleep(300);
+check(readSave(oldToken)?.wearing?.outfit === "outfit:forest", "cosmetics are saved");
 
 // home screen: the public village list (private codes like this test's are not listed)
 const http = (process.env.URL_BASE ?? "ws://localhost:3000").replace(/^ws/, "http");
