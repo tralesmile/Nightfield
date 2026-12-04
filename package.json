@@ -10,6 +10,7 @@
     "dev": "npm run build && npm start",
     "fast": "npm run build && FAST=1 node dist/server/index.js",
     "icons": "node scripts/make-icons.mjs",
+    "font": "node scripts/make-font.mjs",
     "build:mobile": "npm run build && node scripts/build-app.mjs mobile/www",
     "cap:sync": "npm run build:mobile && npx cap sync",
     "build:desktop": "npm run build && node scripts/build-app.mjs desktop/www"

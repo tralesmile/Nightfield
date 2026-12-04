@@ -1,8 +1,8 @@
 // Nightfield service worker: lets the game install to the home screen and opens the
 // home screen offline. Network first, so a new version is always picked up when online;
 // the cache is only a fallback. The game itself needs the server (WebSocket), so it is never cached.
-const CACHE = "nightfield-v1";
-const SHELL = ["./", "index.html", "style.css", "manifest.webmanifest", "icons/icon-192.png"];
+const CACHE = "nightfield-v2";
+const SHELL = ["./", "index.html", "style.css", "manifest.webmanifest", "icons/icon-192.png", "fonts/nightfield-pixel.ttf"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
