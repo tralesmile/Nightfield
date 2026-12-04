@@ -56,10 +56,15 @@ button:active { transform: translateY(1px); }
 #gearbtns { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; gap: 8px; }
 #gearbtns button { font-size: 13px; }
 @media (max-width: 700px) {
-  #shop { top: 214px; right: 50%; transform: translateX(50%); width: min(330px, 92vw); }
+  #shop { top: auto; bottom: 124px; right: 50%; transform: translateX(50%); width: min(330px, 92vw); }
   #shop-items button small { display: none; }
+  #shop { padding: 8px; bottom: 118px; }
+  #shop h3 { font-size: 13px; margin-bottom: 4px; }
+  #shop-items { gap: 3px; }
+  #shop-items button { padding: 3px 8px; }
+  .seedrow { padding: 2px 6px; }
   #gearbtns { bottom: 128px; }
-  #toasts { bottom: 180px; }
+  #toasts { bottom: auto; top: 214px; }
 }
 #book { background: rgba(12, 17, 30, 0.97); z-index: 5; position: absolute; left: 50%; top: 60px; transform: translateX(-50%); width: min(440px, 94vw); pointer-events: auto; }
 #book h3 { display: flex; align-items: center; gap: 8px; }
@@ -74,3 +79,14 @@ button:active { transform: translateY(1px); }
 #book .unknown { color: #4c587a; font-weight: 800; }
 #book .note { margin: 8px 0 0; font-size: 11px; color: #8a96b3; }
 #top #btn-book { background: #26314a; color: #fff; }
+#shop h3 + div { margin-bottom: 8px; }
+#shop h3 small { color: #8fa0c4; font-weight: 500; font-size: 11px; margin-left: 6px; }
+#shop-seeds { display: flex; flex-direction: column; gap: 4px; }
+.seedrow { display: flex; align-items: center; gap: 6px; font-size: 13px; background: #26314a; padding: 4px 6px; border-radius: 8px; }
+.seedrow b { flex: 1; font-weight: 600; }
+.seedrow .cost { color: #f4d35e; font-weight: 700; }
+.seedrow button { padding: 3px 8px; font-size: 12px; }
+.seedrow button:disabled { opacity: .4; }
+.dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; }
+#seeds button .n { color: #aab6d3; }
+#seeds button.empty { opacity: .55; }

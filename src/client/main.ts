@@ -135,7 +135,7 @@ function buildSeedButtons(): void {
   box.innerHTML = "";
   CROPS.forEach((c, i) => {
     const b = document.createElement("button");
-    b.innerHTML = `<span class="dot" style="background:${c.color}"></span>${i + 1} ${c.name} · ${c.cost}c`;
+    b.innerHTML = `<span class="dot" style="background:${c.color}"></span>${i + 1} ${c.name} <span class="n"></span>`;
     b.addEventListener("click", () => send({ t: "seed", i }));
     box.appendChild(b);
   });
@@ -155,7 +155,11 @@ function updateHud(): void {
   if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3`;
   else if (me?.role === "farmer") role.textContent = "Farmer · light up raiders, then catch them";
   else role.textContent = "";
-  $("seeds").querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === state!.me.seed));
+  $("seeds").querySelectorAll("button").forEach((b, i) => {
+    b.classList.toggle("on", i === state!.me.seed);
+    b.classList.toggle("empty", state!.me.seeds[i] === 0);
+    b.querySelector(".n")!.textContent = `×${state!.me.seeds[i]}`;
+  });
   $("seeds").style.display = state.phase === "day" ? "flex" : "none";
   const inv = state.me.inv;
   if (inv.length === 0) $("inv").textContent = "";
@@ -171,6 +175,31 @@ function updateHud(): void {
   const atShop = day && !!me && Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE;
   $("shop").hidden = !atShop;
   if (atShop) {
+    const stockKey = state.shop.stock.join(",");
+    const box = $("shop-seeds");
+    if (box.dataset.stock !== stockKey) {
+      box.dataset.stock = stockKey;
+      box.innerHTML = "";
+      for (const ci of state.shop.stock) {
+        const c = CROPS[ci];
+        const row = document.createElement("div");
+        row.className = "seedrow";
+        row.innerHTML = `<span class="dot" style="background:${c.color}"></span><b>${c.name}</b><span class="cost">${c.cost}c</span>`;
+        for (const n of [1, 5]) {
+          const b = document.createElement("button");
+          b.textContent = `+${n}`;
+          b.dataset.cost = String(c.cost);
+          b.addEventListener("click", () => send({ t: "buy", item: `seed:${ci}`, n }));
+          row.appendChild(b);
+        }
+        box.appendChild(row);
+      }
+    }
+    box.querySelectorAll("button").forEach((b) => {
+      (b as HTMLButtonElement).disabled = state!.me.coins < Number((b as HTMLElement).dataset.cost);
+    });
+    const r = state.shop.restock;
+    $("restock").textContent = `restock in ${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`;
     $("shop-items").querySelectorAll("button").forEach((b) => {
       const it = SHOP_ITEMS.find((x) => x.id === (b as HTMLElement).dataset.id)!;
       const own = state!.me.owned[it.id] ?? 0;
@@ -869,7 +898,10 @@ function contextHint(me: PlayerView): string {
         const c = tileCenter(me.plot, tIdx);
         if (Math.hypot(c.x - me.x, c.y - me.y) < ACT_RANGE) {
           const crop = state.crops.find(([pl, ti]) => pl === me.plot && ti === tIdx);
-          if (!crop) return `${act}: plant ${CROPS[state.me.seed].name}`;
+          if (!crop) {
+            const n = state.me.seeds[state.me.seed];
+            return n > 0 ? `${act}: plant ${CROPS[state.me.seed].name} (${n} left)` : `No ${CROPS[state.me.seed].name} seeds: buy some at the shop`;
+          }
           return crop[3] >= 100 ? `${act}: harvest` : "";
         }
       }

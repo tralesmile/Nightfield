@@ -14,20 +14,30 @@ await waitFor(() => a.state && b.state, 3000, "state");
 log("joined room", ROOM, "plots", a.me().plot, b.me().plot);
 check(a.me().plot !== b.me().plot, "players get different plots");
 
-// Day: both plant carrots on 4 tiles
+// Seed shop: 3 seeds on sale (carrots always), a starter pouch of 3 carrot seeds
+check(a.state.shop.stock.length === 3 && a.state.shop.stock.includes(0), `shop stocks 3 seeds incl. carrot (${a.state.shop.stock})`);
+check(a.state.me.seeds[0] === 3, "new farmers start with 3 carrot seeds");
+await Promise.all([a, b].map(async (c) => {
+  await c.moveTo(SHOP.x + (c === a ? -20 : 20), SHOP.y + 30, 10);
+  c.send({ t: "buy", item: "seed:0", n: 1 });
+  await sleep(250);
+}));
+check(a.state.me.seeds[0] === 4 && a.state.me.coins === 25, `bought a carrot seed for 5 coins (${a.state.me.seeds[0]} seeds, ${a.state.me.coins} coins)`);
+
+// Day: both plant carrots on 4 tiles, then try a 5th with an empty pouch
 for (const c of [a, b]) {
   const plot = c.me().plot;
-  for (let t = 0; t < 4; t++) {
+  for (let t = 0; t < 5; t++) {
     const p = tileCenter(plot, t);
     await c.moveTo(p.x, p.y);
     c.send({ t: "act" });
     await sleep(150);
   }
 }
-check(a.state.crops.filter((x) => x[0] === a.me().plot).length === 4, "Ana planted 4 crops");
-check(a.state.me.coins === 10, `Ana paid 20 coins for seeds (has ${a.state.me.coins})`);
+check(a.state.crops.filter((x) => x[0] === a.me().plot).length === 4, "Ana planted 4 crops, the 5th needs seeds");
+check(a.state.me.seeds[0] === 0, "planting used up the seed pouch");
 
-await waitFor(() => a.state.crops.filter((x) => x[3] >= 100).length === 8, 15000, "ripe");
+await waitFor(() => a.state.crops.filter((x) => x[3] >= 100).length === 8, 20000, "ripe");
 log("crops ripe");
 // Both harvest everything and sell (in parallel to save day time)
 await Promise.all([a, b].map(async (c) => {
@@ -53,6 +63,7 @@ await Promise.all([a, b].map(async (c) => {
 const trapAt = (c) => { const r = plotRect(c.me().plot); return { x: r.x + r.w / 2, y: r.y - 30 }; };
 await Promise.all([a, b].map(async (c) => {
   await c.moveTo(SHOP.x + (c === a ? -20 : 20), SHOP.y + 30, 10);
+  c.send({ t: "buy", item: "seed:0", n: 2 });
   c.send({ t: "buy", item: "trap" });
   await sleep(250);
   check(c.state.me.pocket.trap === 1, `${c.name}: bought a bear trap`);
@@ -135,5 +146,7 @@ await sleep(400);
 check(raider.me().caught === true, "farmer caught the raider");
 check(raider.me().carrying === 0, "caught raider dropped the crop");
 check(farmer.events.some((e) => e.includes("caught")), "catch was announced");
+
+check(a.events.some((e) => e.includes("restocked")), "the seed shop restocked during the test (every 50 s in FAST mode)");
 
 finish([a, b]);

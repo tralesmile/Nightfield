@@ -7,7 +7,7 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
@@ -41,6 +41,7 @@ interface Player {
   coins: number;
   inv: Item[];
   seed: number;
+  seeds: number[];
   plot: number;
   bot: boolean;
   socket: Socket | null;
@@ -101,6 +102,8 @@ export class Room {
   private gear: Gear[] = [];
   private timer: NodeJS.Timeout;
   private tickCount = 0;
+  private stock = rollStock();
+  private restockLeft = RESTOCK_SECONDS / TIME_SCALE;
 
   constructor(readonly code: string, private onEmpty: () => void) {
     this.timer = setInterval(() => this.tick(TICK_MS / 1000), TICK_MS);
@@ -129,7 +132,7 @@ export class Room {
     const p: Player = {
       id, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
-      carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, plot, bot: false, socket,
+      carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
     };
@@ -190,7 +193,7 @@ export class Room {
         this.placeBale(p);
         break;
       case "buy":
-        this.buy(p, String(msg.item));
+        this.buy(p, String(msg.item), Number(msg.n));
         break;
       case "place":
         if (msg.kind === "trap" || msg.kind === "chime") this.placeGear(p, msg.kind);
@@ -229,8 +232,8 @@ export class Room {
     const crop = this.crops.get(key);
     if (!crop) {
       const type = CROPS[p.seed];
-      if (p.coins < type.cost) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
-      p.coins -= type.cost;
+      if (p.seeds[p.seed] <= 0) return this.tell(p, `No ${type.name} seeds left. Buy seeds at the shop.`);
+      p.seeds[p.seed]--;
       this.crops.set(key, { type: p.seed, growth: 0, mut: rollMutation(), bonus: 1 });
       return;
     }
@@ -259,11 +262,24 @@ export class Room {
     this.tell(p, "Hay bale placed: raiders hide in these, but so can you spot them");
   }
 
-  private buy(p: Player, id: string): void {
+  private buySeeds(p: Player, crop: number, n: number): void {
+    if (!this.stock.includes(crop)) return this.tell(p, "The shop has none of those seeds right now");
+    const type = CROPS[crop];
+    const count = Math.min(n, Math.floor(p.coins / type.cost));
+    if (count <= 0) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
+    p.coins -= count * type.cost;
+    p.seeds[crop] += count;
+    p.seed = crop;
+    this.tell(p, `Bought ${count} ${type.name} seed${count > 1 ? "s" : ""}`);
+  }
+
+  private buy(p: Player, id: string, rawN = 1): void {
     const item = SHOP_ITEMS.find((it) => it.id === id);
-    if (!item) return;
+    const n = Math.max(1, Math.min(MAX_SEED_BUY, Math.floor(Number(rawN)) || 1));
     if (this.phase !== "day") return this.tell(p, "The shop is closed at night");
     if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) >= STATION_RANGE) return this.tell(p, "Walk to the shop first");
+    if (id.startsWith("seed:")) return this.buySeeds(p, Number(id.slice(5)), n);
+    if (!item) return;
     if (item.id === "bale") return this.placeBale(p, true);
     if (this.ownedCount(p, item.id) >= item.max) return this.tell(p, `You can own at most ${item.max} of those`);
     if (p.coins < item.cost) return this.tell(p, `${item.name} costs ${item.cost} coins`);
@@ -412,6 +428,12 @@ export class Room {
     this.tickCount++;
     this.timeLeft -= dt;
     if (this.timeLeft <= 0) this.nextPhase();
+    this.restockLeft -= dt;
+    if (this.restockLeft <= 0) {
+      this.restockLeft = RESTOCK_SECONDS / TIME_SCALE;
+      this.stock = rollStock();
+      this.broadcast({ t: "event", text: `The seed shop restocked: ${this.stock.map((i) => CROPS[i].name).join(", ")}` });
+    }
 
     // crops grow in every phase; FAST mode speeds growth up as much as the clock
     for (const crop of this.crops.values()) {
@@ -573,7 +595,7 @@ export class Room {
     const bot: Player = {
       id, name: `${names[Math.floor(Math.random() * names.length)]} (bot)`, color: "#6b6b6b",
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
-      coins: 0, inv: [], seed: 0, plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
+      coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
       stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
     };
@@ -672,6 +694,7 @@ export class Room {
     const base = {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
       night: this.night, players, crops, props: this.props, villagers,
+      shop: { stock: this.stock, restock: Math.ceil(this.restockLeft) },
     };
     const dogs: GearView[] = [];
     for (const p of this.players.values()) if (p.dog) dogs.push({ k: "dog", ...dogSpot(p.plot), plot: p.plot });
@@ -686,7 +709,7 @@ export class Room {
       const owned: Record<string, number> = {};
       for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
       send(p.socket, {
-        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, pocket: p.pocket, owned, book: [...p.book] },
+        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, seeds: p.seeds, pocket: p.pocket, owned, book: [...p.book] },
       });
     }
   }

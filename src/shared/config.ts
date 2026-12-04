@@ -70,6 +70,28 @@ export const CROPS: CropType[] = [
   { id: "moonmelon", name: "Moonmelon", cost: 45, grow: 260, value: 160, color: "#8fd3ff" },
 ];
 
+// Seed shop: carrots are always stocked, plus 2 more seeds picked by weight (rarer seeds less often).
+export const SEED_WEIGHTS = [0, 5, 4, 2, 1]; // per crop; carrot (0) is the staple
+export const SEED_SLOTS = 3;
+export const RESTOCK_SECONDS = 300; // divided by FAST_DIVISOR in FAST mode
+export const START_SEEDS = [3, 0, 0, 0, 0]; // a new farmer's seed pouch
+export const MAX_SEED_BUY = 5; // seeds per click
+
+/** Picks the shop's seeds: carrot plus SEED_SLOTS - 1 weighted picks without repeats. */
+export function rollStock(rnd = Math.random): number[] {
+  const stock = [0];
+  const pool = SEED_WEIGHTS.map((w, i) => ({ w, i })).filter((x) => x.w > 0);
+  while (stock.length < SEED_SLOTS && pool.length) {
+    const total = pool.reduce((s, x) => s + x.w, 0);
+    let r = rnd() * total;
+    let k = 0;
+    while (r >= pool[k].w) { r -= pool[k].w; k++; }
+    stock.push(pool[k].i);
+    pool.splice(k, 1);
+  }
+  return stock.sort((a, b) => a - b);
+}
+
 export const PLAYER_COLORS = [
   "#e6544f", "#4f8de6", "#58c26b", "#e6c84f", "#b36be6", "#4fd6d0", "#e68a4f", "#e66bb3",
 ];

@@ -44,6 +44,7 @@ export interface MeView {
   coins: number;
   inv: Item[];
   seed: number;
+  seeds: number[]; // seed pouch: how many seeds of each crop you carry
   pocket: { trap: number; chime: number };
   owned: Record<string, number>; // shop item id -> how many you have (placed + in pocket)
   book: string[]; // collection book: "crop:mutation" keys you have found
@@ -62,6 +63,7 @@ export type ServerMsg =
       props: PropView[];
       villagers: VillagerView[];
       gear: GearView[];
+      shop: { stock: number[]; restock: number }; // crop indices on sale, seconds to the next restock
       me: MeView;
     }
   | { t: "chat"; from: string; color: string; text: string }
@@ -76,6 +78,6 @@ export type ClientMsg =
   | { t: "disguise"; kind?: "prop" | "villager" }
   | { t: "seed"; i: number }
   | { t: "bale" }
-  | { t: "buy"; item: string }
+  | { t: "buy"; item: string; n?: number } // item is a shop item id or "seed:<crop index>"
   | { t: "place"; kind: "trap" | "chime" }
   | { t: "chat"; text: string };

@@ -38,6 +38,7 @@ node scripts/gear-test.mjs
 | Move | WASD or arrows | Tap where to go |
 | Plant / harvest / sell / steal / catch | E or Space | Act button |
 | Choose seed | 1 to 5 | Seed buttons |
+| Buy seeds | +1 / +5 in the shop list | Tap +1 / +5 |
 | Hay bale where you stand (25 coins, max 3) | B | Bale button |
 | Buy gear | Click an item in the shop list (walk to the shop by day) | Tap the item |
 | Set a bear trap / hang a chime (by day, next to your plot) | T / C | Set trap / Hang chime buttons |
@@ -48,6 +49,7 @@ node scripts/gear-test.mjs
 
 ## Rules in this version
 
+- **Seeds** come from the shop and go in your seed pouch (new farmers get 3 carrot seeds). The shop sells 3 of the 5 seeds at a time: carrots always, plus two picked at random where rarer seeds turn up less often (weights potato 5, corn 4, pumpkin 2, moonmelon 1). It restocks every 5 minutes (50 s in FAST mode).
 - Crops: carrot, potato, corn, pumpkin, moonmelon. Some crops ripen **mutated**: Frozen (7%, x3 value), Glowing (4%, x5) or Golden (3%, x8). Mutations show once ripe; golden and glowing crops shine at night, which draws raiders.
 - The **collection book** (Book button or K) tracks every crop and mutation you have harvested or stolen: 20 entries.
 - Ripe crops left in the field overnight gain a **moonlight bonus** (x1.5) if nobody steals them: the risk-and-reward of the night.
