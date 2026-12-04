@@ -90,3 +90,5 @@ button:active { transform: translateY(1px); }
 .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; }
 #seeds button .n { color: #aab6d3; }
 #seeds button.empty { opacity: .55; }
+#top #btn-mute { background: #26314a; color: #fff; padding: 4px 8px; }
+@media (max-width: 400px) { #top { gap: 6px; padding: 6px 8px; font-size: 14px; } #top button { padding: 4px 7px; } }

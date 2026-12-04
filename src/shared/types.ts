@@ -69,7 +69,10 @@ export type ServerMsg =
   | { t: "chat"; from: string; color: string; text: string }
   | { t: "event"; text: string; big?: boolean }
   /** A one-off effect: a ripple on screen and a sound. */
-  | { t: "fx"; kind: "bark" | "chime" | "trap"; x: number; y: number };
+  | { t: "fx"; kind: FxKind; x: number; y: number };
+
+/** Effects with a sound; bark, chime and trap also draw a ripple. */
+export type FxKind = "bark" | "chime" | "trap" | "plant" | "harvest" | "sell" | "steal" | "catch" | "buy";
 
 export type ClientMsg =
   | { t: "join"; name: string }

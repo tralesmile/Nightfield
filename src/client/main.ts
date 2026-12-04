@@ -6,6 +6,7 @@ import {
   type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
+import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 
 type State = Extract<ServerMsg, { t: "state" }>;
 
@@ -49,6 +50,7 @@ function saveName(n: string): void {
 }
 
 function start(): void {
+  unlockAudio();
   const name = nameInput.value.trim() || "Farmer";
   const room = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || randomCode();
   saveName(name);
@@ -80,6 +82,10 @@ function onMessage(msg: ServerMsg): void {
       $("error").textContent = msg.reason;
       break;
     case "state":
+      if (state && state.phase !== msg.phase) {
+        if (msg.phase === "dawn") play("dawn");
+        if (msg.phase === "night") play("night");
+      }
       state = msg;
       updateHud();
       break;
@@ -89,10 +95,17 @@ function onMessage(msg: ServerMsg): void {
     case "event":
       toast(msg.text, msg.big);
       break;
-    case "fx":
-      ripples.push({ kind: msg.kind, x: msg.x, y: msg.y, t0: performance.now() / 1000 });
-      if (ripples.length > 20) ripples.shift();
+    case "fx": {
+      if (msg.kind === "bark" || msg.kind === "chime" || msg.kind === "trap") {
+        ripples.push({ kind: msg.kind, x: msg.x, y: msg.y, t0: performance.now() / 1000 });
+        if (ripples.length > 20) ripples.shift();
+      }
+      // farther away sounds quieter (your own chime always rings loud)
+      const me = state?.players.find((p) => p.id === myId);
+      const d = me && msg.kind !== "chime" ? Math.hypot(msg.x - me.x, msg.y - me.y) : 0;
+      play(msg.kind, clamp(1 - d / 1000, 0.25, 1));
       break;
+    }
   }
 }
 
@@ -116,6 +129,18 @@ function toggleBook(): void {
   renderBook();
 }
 $("btn-book").addEventListener("click", toggleBook);
+function showMute(): void {
+  $("btn-mute").textContent = isMuted() ? "🔇" : "🔊";
+  $("btn-mute").title = isMuted() ? "Sound off (M)" : "Sound on (M)";
+}
+function toggleMute(): void {
+  unlockAudio();
+  setMuted(!isMuted());
+  showMute();
+}
+$("btn-mute").addEventListener("click", toggleMute);
+showMute();
+window.addEventListener("pointerdown", unlockAudio);
 $("book-close").addEventListener("click", toggleBook);
 
 function buildShop(): void {
@@ -291,6 +316,7 @@ window.addEventListener("keydown", (e) => {
   if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
   if (k === "k") toggleBook();
+  if (k === "m") toggleMute();
   if (k === "t") send({ t: "place", kind: "trap" });
   if (k === "c") send({ t: "place", kind: "chime" });
   if (k >= "1" && k <= "5") send({ t: "seed", i: Number(k) - 1 });

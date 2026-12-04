@@ -45,6 +45,7 @@ node scripts/gear-test.mjs
 | Prop disguise (raiders, at night) | Q | Prop button |
 | Villager disguise (raiders, at night) | V | Villager button |
 | Collection book | K | Book button |
+| Sound on/off | M | 🔊 button |
 | Chat | Enter | |
 
 ## Rules in this version
@@ -60,13 +61,14 @@ node scripts/gear-test.mjs
 - **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - Dawn shows the best steal and the best catch.
+- Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
 
 ## Code layout
 
 ```
 src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
-src/client/   main.ts (input, canvas drawing, HUD)
+src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects)
 public/       index.html, style.css (compiled JS goes to public/js)
 scripts/      smoke-test.mjs, gear-test.mjs, lib.mjs (simulated players)
 ```
@@ -76,5 +78,5 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 ## Next
 
 - Accounts and saved farms, offline growth
-- Pixel-art sprites and sound
+- Pixel-art sprites
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)

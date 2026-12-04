@@ -11,7 +11,7 @@ import {
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
-  ClientMsg, CropView, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
+  ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
 
@@ -219,6 +219,7 @@ export class Room {
       if (p.inv.length === 0) return this.tell(p, "Nothing to sell. Harvest ripe crops first.");
       const total = p.inv.reduce((s, it) => s + it.value, 0);
       p.coins += total;
+      this.fx(p, "sell");
       this.tell(p, `Sold ${p.inv.length} crops for ${total} coins`);
       p.inv = [];
       return;
@@ -235,11 +236,13 @@ export class Room {
       if (p.seeds[p.seed] <= 0) return this.tell(p, `No ${type.name} seeds left. Buy seeds at the shop.`);
       p.seeds[p.seed]--;
       this.crops.set(key, { type: p.seed, growth: 0, mut: rollMutation(), bonus: 1 });
+      this.fx(p, "plant");
       return;
     }
     if (crop.growth >= CROPS[crop.type].grow) {
       this.crops.delete(key);
       p.inv.push(this.itemFrom(crop, p.name));
+      this.fx(p, "harvest");
       if (crop.mut) {
         this.broadcast({ t: "event", text: `${p.name} harvested a ${MUTATIONS[crop.mut].name.toUpperCase()} ${CROPS[crop.type].name}!` });
       }
@@ -269,6 +272,7 @@ export class Room {
     if (count <= 0) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
     p.coins -= count * type.cost;
     p.seeds[crop] += count;
+    this.fx(p, "buy");
     p.seed = crop;
     this.tell(p, `Bought ${count} ${type.name} seed${count > 1 ? "s" : ""}`);
   }
@@ -284,6 +288,7 @@ export class Room {
     if (this.ownedCount(p, item.id) >= item.max) return this.tell(p, `You can own at most ${item.max} of those`);
     if (p.coins < item.cost) return this.tell(p, `${item.name} costs ${item.cost} coins`);
     p.coins -= item.cost;
+    this.fx(p, "buy");
     if (item.id === "dog") {
       p.dog = true;
       return this.tell(p, "A guard dog now watches your plot. It barks when raiders move close.");
@@ -384,6 +389,7 @@ export class Room {
     this.crops.delete(best.key);
     this.stealLeft.set(best.plot, left - 1);
     p.carrying.push(this.itemFrom(crop, owner.name));
+    this.fx(p, "steal");
     p.disguise = null; // grabbing a crop breaks your disguise
   }
 
@@ -420,6 +426,7 @@ export class Room {
     p.coins += CATCH_BOUNTY;
     p.nightCatches++;
     this.broadcast({ t: "event", text: `${p.name} caught ${best.name}!`, big: true });
+    this.broadcast({ t: "fx", kind: "catch", x: Math.round(best.x), y: Math.round(best.y) });
   }
 
   // ---------- simulation ----------
@@ -717,6 +724,11 @@ export class Room {
   private broadcast(msg: ServerMsg): void {
     const text = JSON.stringify(msg);
     for (const p of this.players.values()) p.socket?.send(text);
+  }
+
+  /** A sound for one player, at their position. */
+  private fx(p: Player, kind: FxKind): void {
+    if (p.socket) send(p.socket, { t: "fx", kind, x: Math.round(p.x), y: Math.round(p.y) });
   }
 
   private tell(p: Player, text: string, big = false): void {

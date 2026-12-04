@@ -147,6 +147,11 @@ check(raider.me().caught === true, "farmer caught the raider");
 check(raider.me().carrying === 0, "caught raider dropped the crop");
 check(farmer.events.some((e) => e.includes("caught")), "catch was announced");
 
+const kinds = (c) => new Set(c.fx.map((f) => f.kind));
+for (const k of ["buy", "plant", "harvest", "sell"]) check(kinds(a).has(k), `sound effect sent: ${k}`);
+check(kinds(raider).has("steal"), "sound effect sent: steal");
+check(kinds(farmer).has("catch") && kinds(raider).has("catch"), "sound effect sent to everyone: catch");
+check(kinds(raider).has("trap"), "sound effect sent: trap");
 check(a.events.some((e) => e.includes("restocked")), "the seed shop restocked during the test (every 50 s in FAST mode)");
 
 finish([a, b]);
