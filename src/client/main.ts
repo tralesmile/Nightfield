@@ -3,7 +3,7 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS,
+  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 
@@ -98,6 +98,26 @@ function onMessage(msg: ServerMsg): void {
 
 // ---------- HUD ----------
 
+/** Collection book: every crop in every mutation, found ones filled in. */
+function renderBook(): void {
+  if (!state) return;
+  const found = new Set(state.me.book);
+  const head = `<tr><th></th>${MUTATIONS.map((m) => `<th>${m.name}<small>x${m.mult}</small></th>`).join("")}</tr>`;
+  const rows = CROPS.map((c, ci) => `<tr><th>${c.name}</th>${MUTATIONS.map((m, mi) => {
+    const has = found.has(bookKey(ci, mi));
+    const color = mi ? m.color : c.color;
+    return `<td>${has ? `<span class="dot big" style="background:${color}"></span>` : `<span class="unknown">?</span>`}</td>`;
+  }).join("")}</tr>`).join("");
+  $("book-grid").innerHTML = `<table>${head}${rows}</table>`;
+  $("book-count").textContent = `${found.size} / ${CROPS.length * MUTATIONS.length} found`;
+}
+function toggleBook(): void {
+  $("book").hidden = !$("book").hidden;
+  renderBook();
+}
+$("btn-book").addEventListener("click", toggleBook);
+$("book-close").addEventListener("click", toggleBook);
+
 function buildShop(): void {
   const box = $("shop-items");
   box.innerHTML = "";
@@ -141,8 +161,8 @@ function updateHud(): void {
   if (inv.length === 0) $("inv").textContent = "";
   else {
     const total = inv.reduce((a, it) => a + it.value, 0);
-    const golden = inv.filter((it) => it.mut).length;
-    $("inv").textContent = `Basket: ${inv.length} crops, worth ${total}c${golden ? ` (${golden} golden)` : ""}. Sell at the market.`;
+    const rare = inv.filter((it) => it.mut).length;
+    $("inv").textContent = `Basket: ${inv.length} crops, worth ${total}c${rare ? ` (${rare} mutated)` : ""}. Sell at the market.`;
   }
   $("btn-disguise").style.display = me?.role === "raider" ? "" : "none";
   $("btn-villager").style.display = me?.role === "raider" ? "" : "none";
@@ -158,6 +178,8 @@ function updateHud(): void {
       (b as HTMLButtonElement).disabled = own >= it.max || state!.me.coins < it.cost;
     });
   }
+  if (!$("book").hidden) renderBook();
+  $("btn-book").textContent = `Book ${state.me.book.length}/${CROPS.length * MUTATIONS.length}`;
   const pk = state.me.pocket;
   $("btn-trap").textContent = `Set trap ×${pk.trap}`;
   $("btn-chime").textContent = `Hang chime ×${pk.chime}`;
@@ -239,6 +261,7 @@ window.addEventListener("keydown", (e) => {
   if (k === "q") send({ t: "disguise", kind: "prop" });
   if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
+  if (k === "k") toggleBook();
   if (k === "t") send({ t: "place", kind: "trap" });
   if (k === "c") send({ t: "place", kind: "chime" });
   if (k >= "1" && k <= "5") send({ t: "seed", i: Number(k) - 1 });
@@ -415,9 +438,28 @@ function drawWorld(t: number): void {
       ctx.fillStyle = "#3f8a2f";
       circle(c.x - 6, c.y - 4, 6);
       circle(c.x + 6, c.y - 4, 6);
-      ctx.fillStyle = mut ? "#ffd700" : crop.color;
+      if (mut === 2) {
+        // glowing: a soft green halo
+        const g = ctx.createRadialGradient(c.x, c.y + 3, 4, c.x, c.y + 3, 22);
+        g.addColorStop(0, `rgba(166, 255, 92, ${0.55 + 0.25 * Math.sin(t * 4)})`);
+        g.addColorStop(1, "rgba(166, 255, 92, 0)");
+        ctx.fillStyle = g;
+        circle(c.x, c.y + 3, 22);
+      }
+      ctx.fillStyle = mut ? MUTATIONS[mut].color : crop.color;
       circle(c.x, c.y + 3, 11);
-      if (mut) {
+      if (mut === 1) {
+        // frozen: ice shards
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a = k * (Math.PI / 3) + 0.3;
+          ctx.moveTo(c.x - Math.cos(a) * 7, c.y + 3 - Math.sin(a) * 7);
+          ctx.lineTo(c.x + Math.cos(a) * 7, c.y + 3 + Math.sin(a) * 7);
+        }
+        ctx.stroke();
+      } else if (mut === 3) {
         ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + 0.5 * Math.sin(t * 6)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -763,7 +805,9 @@ function drawDarkness(me: PlayerView, t: number): void {
   for (const [plot, tile, , progress, mut] of state.crops) {
     if (progress >= 100) {
       const c = tileCenter(plot, tile);
-      hole(c.x, c.y, mut ? 38 + Math.sin(t * 4) * 4 : 18, mut ? 0.9 : 0.5);
+      // golden and glowing crops shine far; frozen ones glint a little
+      const big = mut >= 2;
+      hole(c.x, c.y, big ? 38 + Math.sin(t * 4) * 4 : mut === 1 ? 26 : 18, big ? 0.9 : mut === 1 ? 0.7 : 0.5);
     }
   }
   hole(MARKET.x, MARKET.y - 30, 60, 0.6);

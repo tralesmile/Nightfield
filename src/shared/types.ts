@@ -8,7 +8,7 @@ export type Role = "none" | "farmer" | "raider";
 export interface Item {
   crop: number; // index into CROPS
   value: number;
-  mut: boolean;
+  mut: number; // index into MUTATIONS (0 = plain)
   grower: string; // name of the player who grew it
 }
 
@@ -29,7 +29,7 @@ export interface PlayerView {
   bot: boolean;
 }
 
-/** [plot, tile, cropIndex, progress 0-100, mutated 0/1] */
+/** [plot, tile, cropIndex, progress 0-100, mutation index (0 until ripe)] */
 export type CropView = [number, number, number, number, number];
 
 /** [x, y, face*100, moving 0/1] */
@@ -46,6 +46,7 @@ export interface MeView {
   seed: number;
   pocket: { trap: number; chime: number };
   owned: Record<string, number>; // shop item id -> how many you have (placed + in pocket)
+  book: string[]; // collection book: "crop:mutation" keys you have found
 }
 
 export type ServerMsg =

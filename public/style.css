@@ -61,3 +61,16 @@ button:active { transform: translateY(1px); }
   #gearbtns { bottom: 128px; }
   #toasts { bottom: 180px; }
 }
+#book { background: rgba(12, 17, 30, 0.97); z-index: 5; position: absolute; left: 50%; top: 60px; transform: translateX(-50%); width: min(440px, 94vw); pointer-events: auto; }
+#book h3 { display: flex; align-items: center; gap: 8px; }
+#book #book-count { color: #aab6d3; font-size: 12px; font-weight: 500; flex: 1; }
+#book h3 button { padding: 3px 10px; font-size: 12px; }
+#book table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#book th { text-align: left; font-weight: 600; color: #cfd6e6; padding: 4px; }
+#book thead th, #book tr:first-child th { text-align: center; }
+#book th small { display: block; color: #f4d35e; font-weight: 700; }
+#book td { text-align: center; padding: 5px 2px; border-top: 1px solid #26314a; }
+#book .dot.big { width: 16px; height: 16px; border-radius: 50%; display: inline-block; box-shadow: 0 0 6px rgba(255,255,255,.35); }
+#book .unknown { color: #4c587a; font-weight: 800; }
+#book .note { margin: 8px 0 0; font-size: 11px; color: #8a96b3; }
+#top #btn-book { background: #26314a; color: #fff; }

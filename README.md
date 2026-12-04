@@ -43,11 +43,13 @@ node scripts/gear-test.mjs
 | Set a bear trap / hang a chime (by day, next to your plot) | T / C | Set trap / Hang chime buttons |
 | Prop disguise (raiders, at night) | Q | Prop button |
 | Villager disguise (raiders, at night) | V | Villager button |
+| Collection book | K | Book button |
 | Chat | Enter | |
 
 ## Rules in this version
 
-- Crops: carrot, potato, corn, pumpkin, moonmelon. About 8% of crops ripen **golden** (8x value) and glow at night.
+- Crops: carrot, potato, corn, pumpkin, moonmelon. Some crops ripen **mutated**: Frozen (7%, x3 value), Glowing (4%, x5) or Golden (3%, x8). Mutations show once ripe; golden and glowing crops shine at night, which draws raiders.
+- The **collection book** (Book button or K) tracks every crop and mutation you have harvested or stolen: 20 entries.
 - Ripe crops left in the field overnight gain a **moonlight bonus** (x1.5) if nobody steals them: the risk-and-reward of the night.
 - Raiders carry up to 3 crops and must run back to the forest on the left. Grabbing a crop breaks your disguise; moving while disguised makes you wobble.
 - At night 12 **sleepwalking villagers** wander the path and the gaps between plots. Raiders can disguise as a villager (V) to shuffle around at villager speed without wobbling. A farmer who grabs a real villager loses 2.5 seconds apologising.

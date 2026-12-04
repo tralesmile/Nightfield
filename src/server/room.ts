@@ -4,7 +4,7 @@
 import {
   ACT_RANGE, BALE_COST, CATCH_BOUNTY, CATCH_RANGE, CROPS, DISGUISED_SPEED, FAST_DIVISOR, FOREST_W,
   MARKET, inLantern, MAX_BALES, MAX_CARRY, MAX_PLAYERS, MOONLIGHT_BONUS,
-  MUTATION_CHANCE, MUTATION_MULT, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
+  MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
   WRONG_CATCH_COOLDOWN, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
@@ -54,6 +54,7 @@ interface Player {
   pocket: { trap: number; chime: number };
   dog: boolean;
   dogCooldown: number;
+  book: Set<string>;
 }
 
 interface Gear {
@@ -80,7 +81,7 @@ const randomWaypoint = () => WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.leng
 interface Crop {
   type: number;
   growth: number; // seconds grown
-  mut: boolean;
+  mut: number;
   bonus: number; // multiplier from surviving nights
 }
 
@@ -130,7 +131,7 @@ export class Room {
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
-      catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0,
+      catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
     };
     this.players.set(id, p);
     send(socket, { t: "welcome", id, room: this.code });
@@ -230,13 +231,16 @@ export class Room {
       const type = CROPS[p.seed];
       if (p.coins < type.cost) return this.tell(p, `${type.name} seeds cost ${type.cost} coins`);
       p.coins -= type.cost;
-      this.crops.set(key, { type: p.seed, growth: 0, mut: Math.random() < MUTATION_CHANCE, bonus: 1 });
+      this.crops.set(key, { type: p.seed, growth: 0, mut: rollMutation(), bonus: 1 });
       return;
     }
     if (crop.growth >= CROPS[crop.type].grow) {
       this.crops.delete(key);
       p.inv.push(this.itemFrom(crop, p.name));
-      if (crop.mut) this.broadcast({ t: "event", text: `${p.name} harvested a GOLDEN ${CROPS[crop.type].name}!` });
+      if (crop.mut) {
+        this.broadcast({ t: "event", text: `${p.name} harvested a ${MUTATIONS[crop.mut].name.toUpperCase()} ${CROPS[crop.type].name}!` });
+      }
+      this.addToBook(p, crop.type, crop.mut);
     }
   }
 
@@ -270,6 +274,14 @@ export class Room {
     }
     p.pocket[item.id]++;
     this.tell(p, `${item.name} in your pocket. Stand by your plot and use ${item.id === "trap" ? "Set trap (T)" : "Hang chime (C)"}.`);
+  }
+
+  private addToBook(p: Player, crop: number, mut: number): void {
+    const key = bookKey(crop, mut);
+    if (p.bot || p.book.has(key)) return;
+    p.book.add(key);
+    const name = `${mut ? MUTATIONS[mut].name + " " : ""}${CROPS[crop].name}`;
+    this.tell(p, `New in your collection book: ${name} (${p.book.size}/${CROPS.length * MUTATIONS.length})`);
   }
 
   private ownedCount(p: Player, id: string): number {
@@ -420,7 +432,10 @@ export class Room {
       if (this.phase === "night" && p.role === "raider" && !p.caught && p.x < FOREST_W && p.carrying.length) {
         const value = p.carrying.reduce((s, it) => s + it.value, 0);
         p.nightStolen += value;
-        if (!p.bot) p.inv.push(...p.carrying);
+        if (!p.bot) {
+          p.inv.push(...p.carrying);
+          for (const it of p.carrying) this.addToBook(p, it.crop, it.mut);
+        }
         this.broadcast({ t: "event", text: `${p.name} escaped with ${p.carrying.length} crops (${value} coins)` });
         p.carrying = [];
       }
@@ -560,7 +575,7 @@ export class Room {
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
-      stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0,
+      stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(),
     };
     this.players.set(id, bot);
   }
@@ -630,7 +645,7 @@ export class Room {
     const type = CROPS[crop.type];
     return {
       crop: crop.type,
-      value: Math.round(type.value * (crop.mut ? MUTATION_MULT : 1) * crop.bonus),
+      value: Math.round(type.value * MUTATIONS[crop.mut].mult * crop.bonus),
       mut: crop.mut,
       grower,
     };
@@ -649,7 +664,7 @@ export class Room {
       const [plot, tile] = key.split(":").map(Number);
       const progress = Math.floor((crop.growth / CROPS[crop.type].grow) * 100);
       // a mutation only shows once the crop is ripe
-      crops.push([plot, tile, crop.type, progress, crop.mut && progress >= 100 ? 1 : 0]);
+      crops.push([plot, tile, crop.type, progress, progress >= 100 ? crop.mut : 0]);
     }
     const villagers: VillagerView[] = this.villagers.map((v) => [
       Math.round(v.x), Math.round(v.y), Math.round(v.face * 100), v.pause > 0 ? 0 : 1,
@@ -671,7 +686,7 @@ export class Room {
       const owned: Record<string, number> = {};
       for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
       send(p.socket, {
-        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, pocket: p.pocket, owned },
+        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, pocket: p.pocket, owned, book: [...p.book] },
       });
     }
   }

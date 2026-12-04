@@ -25,8 +25,27 @@ export const MAX_BALES = 3;
 export const BALE_COST = 25;
 export const START_COINS = 30;
 export const CATCH_BOUNTY = 40;
-export const MUTATION_CHANCE = 0.08;
-export const MUTATION_MULT = 8;
+/** Crop mutations: rolled when planted, shown once ripe. Index 0 is a plain crop. */
+export interface Mutation { id: string; name: string; mult: number; chance: number; color: string }
+export const MUTATIONS: Mutation[] = [
+  { id: "plain", name: "Plain", mult: 1, chance: 0, color: "" },
+  { id: "frozen", name: "Frozen", mult: 3, chance: 0.07, color: "#a8e4ff" },
+  { id: "glowing", name: "Glowing", mult: 5, chance: 0.04, color: "#a6ff5c" },
+  { id: "golden", name: "Golden", mult: 8, chance: 0.03, color: "#ffd700" },
+];
+
+/** Picks a mutation index for a newly planted crop. */
+export function rollMutation(r = Math.random()): number {
+  let acc = 0;
+  for (let i = MUTATIONS.length - 1; i > 0; i--) {
+    acc += MUTATIONS[i].chance;
+    if (r < acc) return i;
+  }
+  return 0;
+}
+
+/** Collection book key for a crop and mutation. */
+export const bookKey = (crop: number, mut: number) => `${crop}:${mut}`;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more
 export const STEAL_CAP_SHARE = 0.2; // raiders may take at most 20% of a farm's ripe crops per night
 

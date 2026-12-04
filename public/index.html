@@ -24,6 +24,7 @@
       <span id="phase"></span>
       <span id="timer"></span>
       <span id="coins"></span>
+      <button id="btn-book" title="Collection book (K)">Book</button>
       <button id="share" title="Copy invite link">Invite</button>
     </div>
     <div id="role"></div>
@@ -33,6 +34,11 @@
       <h3>Shop</h3>
       <div id="shop-items"></div>
     </div>
+    <div id="book" class="card" hidden>
+      <h3>Collection book <span id="book-count"></span> <button id="book-close">Close</button></h3>
+      <div id="book-grid"></div>
+      <p class="note">Harvest or steal a crop to add it. Mutations are rolled at planting and show when ripe.</p>
+    </div>
     <div id="gearbtns">
       <button id="btn-trap" hidden>Set trap</button>
       <button id="btn-chime" hidden>Hang chime</button>
@@ -41,7 +47,7 @@
     <div id="banner"></div>
     <div id="chatlog"></div>
     <input id="chat" maxlength="120" placeholder="Press Enter to chat" hidden />
-    <div id="help">WASD / arrows or tap to move · E act · Q prop disguise · V villager disguise · B hay bale · T trap · C chime · 1-5 seeds · Enter chat</div>
+    <div id="help">WASD / arrows or tap to move · E act · Q prop disguise · V villager disguise · B hay bale · T trap · C chime · 1-5 seeds · K book · Enter chat</div>
     <div id="buttons">
       <button id="btn-bale">Bale</button>
       <button id="btn-villager">Villager</button>

@@ -39,6 +39,8 @@ await Promise.all([a, b].map(async (c) => {
   }
 }));
 check(a.state.me.inv.length === 4, "Ana harvested 4 crops");
+check(a.state.me.book.some((k) => k.startsWith("0:")), `harvested carrots are in the collection book (${a.state.me.book})`);
+check(a.state.me.inv.every((it) => typeof it.mut === "number"), "items carry a mutation index");
 await Promise.all([a, b].map(async (c) => {
   await c.moveTo(MARKET.x + (c === a ? -20 : 20), MARKET.y + 30, 10);
   const before = c.state.me.coins;
