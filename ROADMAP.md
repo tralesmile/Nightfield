@@ -50,7 +50,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Night lighting: a light map with soft warm lantern beams, pools of light from ripe crops and market lamps, a blue moonlit colour grade, and rain splashes on the ground
 - [x] Juice: floating +coins and +XP numbers, a burst when harvesting, screen shake and flash on a catch, dust when running
 - [x] Pixel font for the HUD and buttons, generated in code (no font downloads)
-- [ ] First-game tutorial: short steps for the first day and an explanation before the first night
+- [x] First-game tutorial: short steps for the first day and an explanation before the first night
 - [ ] Background music for day and night, generated with Web Audio, following the mute button
 - [ ] Spectator view for caught raiders: follow other players until dawn instead of waiting
 - [ ] Bots fill small villages so two friends still get a full night (bots leave when real players join)

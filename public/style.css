@@ -229,3 +229,15 @@ button { font-size: 16px; }
 .card h3 { font-size: 16px; }
 @media (max-width: 420px) { #top, #top button { font-family: system-ui, sans-serif; font-weight: 700; font-size: 13px; } #role { font-size: 12px; } #level { font-size: 12px; } }
 @media (max-height: 500px) { #top, #top button { font-size: 12px; } #role { font-size: 12px; } #banner { font-size: 16px; } }
+
+/* first-game tutorial */
+#tutorial { position: absolute; left: 10px; bottom: 44px; width: min(320px, 70vw); pointer-events: auto; border: 2px solid #f4d35e; animation: tutpulse 2.4s ease-in-out infinite; }
+#tutorial .step { font-family: "Nightfield Pixel", system-ui, sans-serif; color: #f4d35e; font-size: 16px; }
+#tutorial p { margin: 4px 0 6px; font-size: 14px; line-height: 1.35; }
+#tutorial .skip { background: none; color: #8a96b3; padding: 0; font-size: 12px; font-family: system-ui, sans-serif; text-decoration: underline; }
+@keyframes tutpulse { 50% { box-shadow: 0 0 0 4px rgba(244, 211, 94, 0.25); } }
+#nightcard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 90vw); pointer-events: auto; border: 2px solid #9db8ff; z-index: 5; text-align: center; }
+#nightcard h3 { color: #9db8ff; }
+#nightcard p { font-size: 15px; line-height: 1.4; margin: 6px 0 12px; }
+@media (hover: none) and (orientation: portrait) { #tutorial { bottom: calc(188px + env(safe-area-inset-bottom)); left: 8px; width: calc(100vw - 16px); padding: 8px 10px; } #tutorial p { font-size: 13px; margin: 2px 0 4px; } }
+@media (hover: none) and (max-height: 500px) { #tutorial { bottom: auto; top: 88px; left: 8px; width: 260px; } #tutorial p { font-size: 12px; } }

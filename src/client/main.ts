@@ -9,6 +9,7 @@ import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
 import { buildBackground, NIGHT_LIGHTS } from "./world.js";
+import { updateTutorial } from "./tutorial.js";
 import {
   blit, dogSprite, fenceSprite, growthStage, plankSprite, toolSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite, witheredSprite, animalSprite,
@@ -260,6 +261,7 @@ function onMessage(msg: ServerMsg): void {
       }
       state = msg;
       updateHud();
+      updateTutorial(msg, myId);
       break;
     case "chat":
       addChat(msg.from, msg.color, msg.text);

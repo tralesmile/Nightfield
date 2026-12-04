@@ -135,6 +135,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 
 ## Rules in this version
 
+- **First-game tutorial:** new players get five short steps on their first day (go to your plot, plant, harvest, sell, buy seeds) and a card explaining their role when the first night starts. Progress is kept in the browser; "Skip tutorial" ends it.
 - **Accounts without passwords:** the browser makes a random secret token, keeps it in localStorage and sends it when joining. Come back with the same browser and you get your farm back: crops, coins, seed pouch, basket, gear, hay bales and collection book, even in a different village (on a new plot there). One account plays in one village at a time; a second tab takes over from the first. Clearing site data or switching browsers starts a new farmer.
 - **Farmer level:** you earn XP for planting (1), harvesting (3), selling (1 per 10 coins), getting stolen crops back to the forest (8 each) and catching a raider (25). Level 2 needs 30 XP, then 90, 180, 300, 450 (15 × L × (L−1) in total). Levels unlock seeds (potato 1, corn 2, pumpkin 3, moonmelon 5) and prop disguises (hay bale and villager 1, barrel 2, pumpkin 4). Your level shows in the top bar (with an XP bar) and on your plot sign, and it is saved with your farm.
 - **Beginner shield:** a farm whose farmer is under level 5 (🛡 on the plot sign) cannot be raided by a raider of level 5 or more. Beginners can still raid each other and veterans, and bots can raid anyone, so a village of new friends still has a night game.
@@ -189,7 +190,7 @@ src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects),
               sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames),
-              world.ts (the village background: grass, path, square, pond, cottages, trees),
+              tutorial.ts (first-game steps and the first-night card), world.ts (the village background: grass, path, square, pond, cottages, trees),
               touch.ts (virtual joystick)
 public/       index.html, style.css, manifest.webmanifest, sw.js (service worker), icons/ (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
