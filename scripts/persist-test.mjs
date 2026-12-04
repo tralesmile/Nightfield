@@ -108,5 +108,19 @@ const http = (process.env.URL_BASE ?? "ws://localhost:3000").replace(/^ws/, "htt
 const pubs = (await (await fetch(`${http}/api/rooms`)).json()).rooms;
 check(pubs.some((r) => r.code === "PUBLIC-1" && r.max === 8) && !pubs.some((r) => r.code === ROOM), `public villages listed, private ones not (${pubs.map((r) => r.code + " " + r.players).join(", ")})`);
 
+// public villages fill up: with PUBLIC-1 full, quick play sends players to PUBLIC-2
+const q1 = (await (await fetch(`${http}/api/quickplay`)).json()).code;
+const crowd = [];
+for (let i = crowd.length; i < 8; i++) crowd.push(client(`Crowd${i}`, q1));
+await Promise.all(crowd.map((c) => c.ready));
+const q2 = (await (await fetch(`${http}/api/quickplay`)).json()).code;
+check(q1 !== q2 && Number(q2.slice(7)) === Number(q1.slice(7)) + 1, `with ${q1} full, quick play picks ${q2}`);
+const extra = client("Ninth", q1);
+await sleep(500);
+check(extra.rejected.includes("full"), "a ninth player is turned away from a full public village");
+const list2 = (await (await fetch(`${http}/api/rooms`)).json()).rooms;
+check(list2.some((r) => r.code === q1 && r.players === 8) && list2.some((r) => r.code === q2 && r.players < 8), "the list shows the full village and one with room");
+for (const c of crowd) c.send({ t: "leave" });
+
 anon.send({ t: "leave" });
-finish([anon, back]);
+finish([anon, back, ...crowd, extra]);

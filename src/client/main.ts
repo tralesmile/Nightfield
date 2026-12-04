@@ -41,15 +41,29 @@ roomInput.value = (params.get("room") ?? "").toUpperCase();
 nameInput.value = loadName();
 const cleanCode = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
 $("play").addEventListener("click", () => {
+  quickTries = 0;
   if (!cleanCode(roomInput.value)) { $("error").textContent = "Type a village code, or pick a public village."; return; }
   start(roomInput.value);
 });
 $("create").addEventListener("click", () => start(randomCode()));
+$("quick").addEventListener("click", () => void quickPlay());
+
+/** Asks the server for the first public village with a free place, and joins it. */
+let quickTries = 0;
+async function quickPlay(): Promise<void> {
+  if (joined) return;
+  let code = publicPick();
+  try {
+    code = ((await (await fetch("/api/quickplay", { cache: "no-store" })).json()) as { code: string }).code;
+  } catch { /* use the list */ }
+  quickTries++;
+  start(code);
+}
 for (const el of [nameInput, roomInput]) {
   el.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     if (cleanCode(roomInput.value)) start(roomInput.value);
-    else start(publicPick());
+    else void quickPlay();
   });
 }
 
@@ -78,7 +92,7 @@ async function refreshPublics(): Promise<void> {
     const b = document.createElement("button");
     b.textContent = full ? "Full" : "Join";
     b.disabled = full;
-    b.addEventListener("click", () => start(r.code));
+    b.addEventListener("click", () => { quickTries = 0; start(r.code); });
     row.appendChild(b);
     box.appendChild(row);
   }
@@ -170,7 +184,12 @@ function onMessage(msg: ServerMsg): void {
     case "reject":
       $("error").textContent = msg.reason;
       if (myId) { toast(msg.reason, true); replaced = true; }
-      else { joined = null; void refreshPublics(); } // e.g. the village is full: pick another
+      else {
+        // e.g. the village filled up: quick play tries the next one, otherwise pick from the list
+        joined = null;
+        if (quickTries > 0 && quickTries < 4) void quickPlay();
+        else void refreshPublics();
+      }
       break;
     case "state":
       if (state && state.phase !== msg.phase) {

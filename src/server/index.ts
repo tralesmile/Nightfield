@@ -25,7 +25,7 @@ const rooms = new Map<string, Room>();
 
 function roomCode(raw: string | null): string {
   const code = (raw ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
-  return code || "PUBLIC-1";
+  return code || quickPlayCode();
 }
 
 /** Public villages are the ones named PUBLIC-<n>; every other code is private (not listed). */
@@ -35,8 +35,17 @@ function publicRooms(): { code: string; players: number; max: number; phase: str
   const list = [...rooms.values()]
     .filter((r) => isPublic(r.code))
     .map((r) => ({ code: r.code, players: r.humanCount, max: MAX_PLAYERS, phase: r.phaseName }));
-  if (!list.some((r) => r.code === "PUBLIC-1")) list.push({ code: "PUBLIC-1", players: 0, max: MAX_PLAYERS, phase: "day" });
+  // there is always at least one public village with room in it
+  if (!list.some((r) => r.players < MAX_PLAYERS)) list.push({ code: quickPlayCode(), players: 0, max: MAX_PLAYERS, phase: "day" });
   return list.sort((a, b) => Number(a.code.slice(7)) - Number(b.code.slice(7)));
+}
+
+/** Quick play: the lowest-numbered public village with a free place (PUBLIC-1, PUBLIC-2, ...). */
+function quickPlayCode(): string {
+  for (let n = 1; ; n++) {
+    const r = rooms.get(`PUBLIC-${n}`);
+    if (!r || r.humanCount < MAX_PLAYERS) return `PUBLIC-${n}`;
+  }
 }
 
 function json(res: import("node:http").ServerResponse, body: unknown): void {
@@ -48,6 +57,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === "/health") return json(res, { ok: true, rooms: rooms.size });
   if (url.pathname === "/api/rooms") return json(res, { rooms: publicRooms() });
+  if (url.pathname === "/api/quickplay") return json(res, { code: quickPlayCode() });
   const rel = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
   const file = normalize(join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) {

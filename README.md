@@ -16,7 +16,7 @@ npm run dev        # normal speed: 5 min day, 3 min night
 npm run fast       # 6x faster phases and crop growth, for playtesting
 ```
 
-Open http://localhost:3000. The home screen lets you join a **public village** from the list (with player counts and whether it is day or night), **join by code**, or **create a private village** with a random code. Share the link (the **Invite** button copies it) so friends join the same village. Private villages are never listed. On your local network, friends can open `http://<your-ip>:3000/?room=CODE`.
+Open http://localhost:3000. The home screen has **Quick play** (puts you in the first public village with a free place: PUBLIC-1, then PUBLIC-2 once that has 8 players, and so on), and lets you join a **public village** from the list (with player counts and whether it is day or night), **join by code**, or **create a private village** with a random code. Share the link (the **Invite** button copies it) so friends join the same village. Private villages are never listed. On your local network, friends can open `http://<your-ip>:3000/?room=CODE`.
 
 Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (phase seconds), `BOTS=0` (no bot raiders).
 
@@ -111,5 +111,4 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Public villages that fill up automatically
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)
