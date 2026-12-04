@@ -39,4 +39,4 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Electron wrapper for a Steam/desktop build (main.js, README steps) (partly: Electron itself could not be installed here, so the window was not opened; the app:// file server was tested with a stub. Needs the user to run `npm install` in desktop/ and, for Steam, a Steamworks account)
 - [x] Haunted Harvest night mode: one secret ghost sabotages crops, the village votes at dawn
 - [x] Pet Chase night mode: raiders hide as farm animals among real animals in pens
-- [ ] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why
+- [x] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why (skipped: npm installs are blocked in the build environment, so the game stays dependency-free on Canvas 2D and the built-in WebSocket server. The message format and server-authoritative rules are kept ready for the move: run `npm install phaser colyseus` where the registry is reachable)

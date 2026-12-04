@@ -198,4 +198,4 @@ The prototype has **no runtime dependencies**: a small built-in WebSocket server
 
 ## Next
 
-- Phaser and Colyseus (see the roadmap)
+- Every roadmap item is done. The move to Phaser (client) and Colyseus (server) was skipped because the build environment could not install npm packages; it can be done where `npm install` works.
