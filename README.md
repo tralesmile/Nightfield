@@ -36,6 +36,33 @@ node scripts/shield-test.mjs   # beginner shield, over two nights (same server a
 
 **Saves:** profiles are stored as one JSON file per player in `data/players/` (gitignored; set `DATA_DIR` to put them elsewhere, for example on a mounted disk when hosting). A profile is saved when the player leaves, every minute while they play, and for everyone when the server is stopped with Ctrl+C or SIGTERM. Files are named by a hash of the account token, so they do not contain the secret itself. Back up the folder to keep your players' farms.
 
+## Hosting it online
+
+The server is one Node process with no runtime dependencies: it serves the page, the WebSocket and the saves. Villages live in memory, so run **one instance** (not several behind a load balancer) and keep it running. Player saves go in `DATA_DIR` (default `data/`): put that on a persistent disk or the farms reset on each deploy. The server listens on `PORT` and saves everyone on SIGTERM, so restarts and deploys keep farms.
+
+**Docker (anywhere):**
+
+```bash
+docker build -t nightfield .
+docker run -p 3000:3000 -v nightfield-data:/data nightfield
+```
+
+**Render** (`render.yaml`): in the Render dashboard choose New > Blueprint and pick this repository. The blueprint uses the Starter plan (about $7 a month) because a persistent disk needs a paid plan. On the free plan, delete the `disk` block: the game works, but saves reset on every deploy and the service sleeps after 15 minutes without visitors.
+
+**Fly.io** (`fly.toml`): install `flyctl`, then
+
+```bash
+fly launch --copy-config --no-deploy   # pick a unique app name and a region near your players
+fly volumes create nightfield_data --size 1
+fly deploy
+```
+
+One small shared machine (256 MB) is plenty for a few villages and costs a few dollars a month. The config keeps one machine running, because stopping it would end every game in progress.
+
+**A home computer or a cheap VPS:** `npm install && npm run build`, then `PORT=3000 DATA_DIR=/var/lib/nightfield node dist/server/index.js` under a process manager (systemd, pm2), behind a reverse proxy with HTTPS (Caddy does it in two lines). Browsers need `wss://` (HTTPS) when the page is served over HTTPS; the client picks it automatically.
+
+Health check: `GET /health` returns `{"ok":true,"rooms":N}`.
+
 ## Controls
 
 | Action | Keyboard | Phone |
@@ -97,6 +124,9 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 - Bot games: bots now pick crops far from farmers, freeze as props when a farmer is close, and run when lit or carrying loot. Against a guard that never leaves its plot they steal 0 to 2 of 15 crops and usually get caught; they are filler for small villages, not a challenge for a watchful farmer.
 
 ## Code layout
+
+`Dockerfile`, `render.yaml` and `fly.toml` are the deployment files (see Hosting).
+
 
 ```
 src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)

@@ -29,7 +29,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Home screen: create village, join by code, list public villages with player counts
 - [x] Public servers: rooms named PUBLIC-1, PUBLIC-2... auto-fill up to 8 players
 - [x] Cosmetics shop (hats, outfit colours, plot fences) bought with coins; nothing that wins a night
-- [ ] Deployment files: Dockerfile, render.yaml or fly.toml, and a README section on hosting it online for free or cheap
+- [x] Deployment files: Dockerfile, render.yaml or fly.toml, and a README section on hosting it online for free or cheap (partly: the Docker image was not built here because no Docker daemon was available; the production file layout was tested by running the built server from a copy. Needs the user to pick a host and deploy)
 - [ ] Discord Activity build notes and an embedded-app entry page (no secrets committed)
 
 ## Milestone 5: platforms and modes

@@ -1,0 +1,15 @@
+# Render blueprint: New > Blueprint, pick this repo. The starter plan is needed for the disk
+# (saves survive deploys); on the free plan remove the disk block and saves reset on each deploy.
+services:
+  - type: web
+    name: nightfield
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: DATA_DIR
+        value: /data
+    disk:
+      name: nightfield-data
+      mountPath: /data
+      sizeGB: 1
