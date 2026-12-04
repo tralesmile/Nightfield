@@ -28,6 +28,7 @@ export interface PlayerView {
   plot: number; // -1 for bots
   bot: boolean;
   level: number;
+  away?: 1; // connection lost: waiting up to 60 s for them to come back
 }
 
 /** [plot, tile, cropIndex, progress 0-100, mutation index (0 until ripe)] */

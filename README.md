@@ -29,6 +29,7 @@ node scripts/persist-test.mjs # accounts: same token, same farm (run against the
 # shop gear (chime, guard dog, limits) needs a rich test village:
 FAST=1 DAY_S=15 NIGHT_S=20 BOTS=0 START_COINS=1000 npm start &
 node scripts/gear-test.mjs
+node scripts/shield-test.mjs   # beginner shield, over two nights (same server as gear-test)
 ```
 
 `START_COINS` sets each new player's coins (a test setting).
@@ -56,6 +57,8 @@ node scripts/gear-test.mjs
 
 - **Accounts without passwords:** the browser makes a random secret token, keeps it in localStorage and sends it when joining. Come back with the same browser and you get your farm back: crops, coins, seed pouch, basket, gear, hay bales and collection book, even in a different village (on a new plot there). One account plays in one village at a time; a second tab takes over from the first. Clearing site data or switching browsers starts a new farmer.
 - **Farmer level:** you earn XP for planting (1), harvesting (3), selling (1 per 10 coins), getting stolen crops back to the forest (8 each) and catching a raider (25). Level 2 needs 30 XP, then 90, 180, 300, 450 (15 × L × (L−1) in total). Levels unlock seeds (potato 1, corn 2, pumpkin 3, moonmelon 5) and prop disguises (hay bale and villager 1, barrel 2, pumpkin 4). Your level shows in the top bar (with an XP bar) and on your plot sign, and it is saved with your farm.
+- **Beginner shield:** a farm whose farmer is under level 5 (🛡 on the plot sign) cannot be raided by a raider of level 5 or more. Beginners can still raid each other and veterans, and bots can raid anyone, so a village of new friends still has a night game.
+- **Reconnecting:** if your connection drops, your place (role, position, loot, crops) is kept for 60 seconds and the game reconnects by itself. Closing the page on purpose leaves at once and saves your farm. A dropped player is never picked as a raider.
 - **Offline growth:** crops keep growing while you are away, for up to 8 hours of real time (sped up 6x in FAST mode, like the clock). When you come back you are told how many ripened.
 
 - **Seeds** come from the shop and go in your seed pouch (new farmers get 3 carrot seeds). The shop sells 3 of the 5 seeds at a time: carrots always, plus two picked at random where rarer seeds turn up less often (weights potato 5, corn 4, pumpkin 2, moonmelon 1). It restocks every 5 minutes (50 s in FAST mode).
@@ -97,13 +100,12 @@ src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authorita
 src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects)
 public/       index.html, style.css (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
-scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
+scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.
 
 ## Next
 
-- Accounts and saved farms, offline growth
-- Pixel-art sprites
+- Pixel-art sprites, day/night transitions, home screen and public villages
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)

@@ -3,7 +3,7 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS,
+  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
@@ -62,18 +62,39 @@ function loadToken(): string {
   } catch { return ""; }
 }
 
+let joined: { name: string; room: string } | null = null;
+let replaced = false; // another tab took over this account: do not reconnect
+let lostAt = 0; // when the connection dropped (ms), 0 while connected
+let retryTimer = 0;
+
 function start(): void {
   unlockAudio();
   const name = nameInput.value.trim() || "Farmer";
   const room = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || randomCode();
   saveName(name);
   history.replaceState(null, "", `?room=${room}`);
+  joined = { name, room };
+  connect();
+}
+
+function connect(): void {
+  if (!joined) return;
+  const { name, room } = joined;
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?room=${room}`);
-  ws.onopen = () => send({ t: "join", name, token: loadToken() });
-  ws.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as ServerMsg);
-  ws.onclose = () => {
-    if (myId) toast("Disconnected. Refresh the page to rejoin.", true);
+  const sock = new WebSocket(`${proto}://${location.host}/ws?room=${room}`);
+  ws = sock;
+  sock.onopen = () => send({ t: "join", name, token: loadToken() });
+  sock.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as ServerMsg);
+  sock.onclose = () => {
+    if (ws !== sock || !myId || replaced) return;
+    // the server keeps our place for 60 seconds: keep trying to come back
+    if (!lostAt) {
+      lostAt = Date.now();
+      toast("Connection lost. Reconnecting...", true);
+    }
+    clearTimeout(retryTimer);
+    if (Date.now() - lostAt < RECONNECT_GRACE * 1000) retryTimer = window.setTimeout(connect, 2000);
+    else toast("Disconnected. Refresh the page to rejoin.", true);
   };
 }
 
@@ -88,16 +109,18 @@ function onMessage(msg: ServerMsg): void {
   switch (msg.t) {
     case "welcome":
       myId = msg.id;
+      const rejoin = !!lostAt;
+      lostAt = 0;
       try { localStorage.setItem("nf-token", msg.token); } catch { /* private mode */ }
       $("join").hidden = true;
       $("hud").hidden = false;
       buildSeedButtons();
       buildShop();
-      toast(`Joined village ${msg.room}. Invite friends with the link!`);
+      toast(rejoin ? "Reconnected!" : `Joined village ${msg.room}. Invite friends with the link!`);
       break;
     case "reject":
       $("error").textContent = msg.reason;
-      if (myId) toast(msg.reason, true);
+      if (myId) { toast(msg.reason, true); replaced = true; }
       break;
     case "state":
       if (state && state.phase !== msg.phase) {
@@ -497,13 +520,17 @@ function drawWorld(t: number): void {
       for (let cy = 0; cy < PLOT_ROWS; cy++) ctx.strokeRect(r.x + cx * TILE + 3, r.y + cy * TILE + 3, TILE - 6, TILE - 6);
     }
     if (owner) {
+      // beginners are shielded from veteran raiders
+      const shield = owner.level < SHIELD_LEVEL ? "🛡 " : "";
+      const sign = `${shield}${owner.name.slice(0, 14)} · Lv ${owner.level}`;
+      ctx.font = "bold 12px system-ui";
+      const sw = Math.max(100, ctx.measureText(sign).width + 14);
       ctx.fillStyle = owner.color;
-      roundRect(r.x + r.w / 2 - 50, r.y - 26, 100, 18, 5);
+      roundRect(r.x + r.w / 2 - sw / 2, r.y - 26, sw, 18, 5);
       ctx.fill();
       ctx.fillStyle = "#fff";
-      ctx.font = "bold 12px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(`${owner.name.slice(0, 14)} · Lv ${owner.level}`, r.x + r.w / 2, r.y - 13);
+      ctx.fillText(sign, r.x + r.w / 2, r.y - 13);
     }
   }
 
@@ -920,7 +947,7 @@ function drawLabels(me: PlayerView): void {
     const ally = me.role === p.role && p.role !== "none";
     if (p.disguise && !isMe && !(me.role === "raider" && p.role === "raider")) continue;
     if (night && !isMe && !ally && Math.hypot(pos.x - me.x, pos.y - me.y) > 120) continue;
-    const label = p.caught ? `${p.name} (caught)` : p.stuck ? `${p.name} (trapped!)` : p.name;
+    const label = p.away ? `${p.name} (reconnecting...)` : p.caught ? `${p.name} (caught)` : p.stuck ? `${p.name} (trapped!)` : p.name;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     const w = ctx.measureText(label).width + 10;
     roundRect(pos.x - w / 2, pos.y + 18, w, 16, 5);

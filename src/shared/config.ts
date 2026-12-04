@@ -60,6 +60,11 @@ export const SEED_LEVELS = [1, 1, 2, 3, 5];
 /** Level needed for each disguise. */
 export const DISGUISE_LEVELS: Record<string, number> = { villager: 1, bale: 1, barrel: 2, pumpkin: 4 };
 
+/** Anti-griefing: a farm whose farmer is under this level cannot be raided by players of this level or more. */
+export const SHIELD_LEVEL = 5;
+/** Seconds a dropped connection keeps its place (role, position, loot) before the player leaves. */
+export const RECONNECT_GRACE = 60;
+
 /** Crops keep growing while their farmer is away, for at most this long (real time). */
 export const OFFLINE_GROWTH_CAP_H = 8;
 export const MOONLIGHT_BONUS = 1.5; // ripe crops that survive the night are worth more

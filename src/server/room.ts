@@ -7,7 +7,7 @@ import {
   MUTATIONS, rollMutation, bookKey, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
@@ -62,6 +62,7 @@ interface Player {
   dogCooldown: number;
   book: Set<string>;
   xp: number;
+  away: number; // seconds since the connection dropped (only counts while socket is null)
 }
 
 interface Gear {
@@ -151,7 +152,7 @@ export class Room {
       carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, seeds: [...START_SEEDS], plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
       catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
-      xp: 0,
+      xp: 0, away: 0,
     };
     const awayNote = saved ? this.restore(p, saved) : "";
     this.players.set(id, p);
@@ -166,11 +167,12 @@ export class Room {
   private reattach(p: Player, socket: Socket): void {
     const old = p.socket;
     p.socket = socket;
+    p.away = 0;
     if (old) {
       old.onClose = () => {};
       send(old, { t: "reject", reason: "You joined from another tab or device." });
       old.close();
-    }
+    } else this.broadcast({ t: "event", text: `${p.name} reconnected` });
     send(socket, { t: "welcome", id: p.id, room: this.code, token: p.token });
     this.tell(p, "Reconnected: you kept your place.");
     this.listen(p, socket);
@@ -178,7 +180,7 @@ export class Room {
 
   private listen(p: Player, socket: Socket): void {
     socket.onMessage = (text) => this.handle(p, text);
-    socket.onClose = () => this.leave(p);
+    socket.onClose = () => this.dropped(p, socket);
   }
 
   /** Puts a saved profile back on a player and their plot. */
@@ -227,6 +229,16 @@ export class Room {
   /** Saves every human player's profile (called every minute and when the server stops). */
   saveAll(): void {
     for (const p of this.players.values()) if (!p.bot) saveProfile(p.token, this.snapshot(p));
+  }
+
+  /** The connection dropped without a goodbye: keep their place for RECONNECT_GRACE seconds. */
+  private dropped(p: Player, socket: Socket): void {
+    if (p.socket !== socket || !this.players.has(p.id)) return;
+    p.socket = null;
+    p.away = 0;
+    p.dx = p.dy = 0;
+    saveProfile(p.token, this.snapshot(p));
+    this.broadcast({ t: "event", text: `${p.name} lost connection. Their place is kept for ${RECONNECT_GRACE} s.` });
   }
 
   /** Removes this account from the village (it joined somewhere else). */
@@ -511,8 +523,11 @@ export class Room {
     if (!best) return;
     const left = this.stealLeft.get(best.plot) ?? 0;
     if (left <= 0) return this.tell(p, "This farm has lost enough tonight. Try another.");
-    const crop = this.crops.get(best.key)!;
     const owner = this.ownerOf(best.plot)!;
+    if (!p.bot && this.level(p) >= SHIELD_LEVEL && this.level(owner) < SHIELD_LEVEL) {
+      return this.tell(p, `${owner.name} is a beginner (under level ${SHIELD_LEVEL}): veterans cannot raid their farm.`);
+    }
+    const crop = this.crops.get(best.key)!;
     this.crops.delete(best.key);
     this.stealLeft.set(best.plot, left - 1);
     p.carrying.push(this.itemFrom(crop, owner.name));
@@ -581,7 +596,11 @@ export class Room {
       this.updateGear(dt);
     }
 
-    for (const p of this.players.values()) {
+    for (const p of [...this.players.values()]) {
+      if (!p.bot && !p.socket) {
+        p.away += dt;
+        if (p.away >= RECONNECT_GRACE) { this.leave(p); continue; }
+      }
       if (p.catchCooldown > 0) p.catchCooldown -= dt;
       if (p.stuck > 0) p.stuck -= dt;
       if (p.bot) this.thinkBot(p, dt);
@@ -648,7 +667,8 @@ export class Room {
 
     // raiders: about a third of the humans, longest-waiting first
     const raiderCount = humans.length >= 3 ? Math.floor(humans.length / 3) : humans.length === 2 ? 1 : 0;
-    const order = [...humans].sort((a, b) => a.lastRaidNight - b.lastRaidNight || Math.random() - 0.5);
+    // players whose connection dropped stay farmers (they cannot sneak while away)
+    const order = humans.filter((p) => p.socket).sort((a, b) => a.lastRaidNight - b.lastRaidNight || Math.random() - 0.5);
     const raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
 
     this.villagers = Array.from({ length: VILLAGER_COUNT }, () => {
@@ -739,7 +759,7 @@ export class Room {
       coins: 0, inv: [], seed: 0, seeds: [0, 0, 0, 0, 0], plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
       stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0, book: new Set(), botFlee: 0, botGoal: null,
-      xp: 0,
+      xp: 0, away: 0,
     };
     this.players.set(id, bot);
   }
@@ -853,7 +873,7 @@ export class Room {
       face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
       moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught,
       stuck: p.stuck > 0, plot: p.plot,
-      bot: p.bot, level: this.level(p),
+      bot: p.bot, level: this.level(p), ...(!p.bot && !p.socket ? { away: 1 as const } : {}),
     }));
     const crops: CropView[] = [];
     for (const [key, crop] of this.crops) {

@@ -156,4 +156,19 @@ check(kinds(farmer).has("catch") && kinds(raider).has("catch"), "sound effect se
 check(kinds(raider).has("trap"), "sound effect sent: trap");
 check(a.events.some((e) => e.includes("restocked")), "the seed shop restocked during the test (every 50 s in FAST mode)");
 
-finish([a, b]);
+// the caught raider's connection drops mid-night: their place is kept, and they come back to it
+const rid = raider.id;
+const rpos = raider.me();
+raider.ws.close();
+await sleep(600);
+const ghost = farmer.state.players.find((p) => p.id === rid);
+check(ghost && ghost.away === 1, "a dropped player stays in the village, marked away");
+const again = client(raider.name, ROOM, raider.token);
+await again.ready;
+await waitFor(() => again.state && again.me(), 3000, "state");
+const back = again.me();
+check(again.id === rid && back.role === "raider" && back.caught === true, "reconnecting at night keeps your place (same player, still a caught raider)");
+check(Math.hypot(back.x - rpos.x, back.y - rpos.y) < 5 && !back.away, "and the same spot");
+check(farmer.events.some((e) => e.includes("reconnected")), "the village is told they reconnected");
+
+finish([a, b, again]);
