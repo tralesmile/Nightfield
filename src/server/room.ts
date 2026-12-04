@@ -10,10 +10,10 @@ import {
   WRONG_CATCH_COOLDOWN, OFFLINE_GROWTH_CAP_H, XP, levelFromXp, SEED_LEVELS, DISGUISE_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, RAIN_CHANCE, RAIN_GROWTH, COSMETICS, rollStock, RESTOCK_SECONDS, START_SEEDS, MAX_SEED_BUY, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
   CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
   type NightMode, NIGHT_MODES, nightModeFor, HAUNTED_MIN_PLAYERS, HAUNT_COOLDOWN, HAUNT_MAX, HAUNT_REWARD, VOTE_BOUNTY,
-  VOTE_SECONDS, ECTO_SECONDS,
+  VOTE_SECONDS, ECTO_SECONDS, ANIMAL_KINDS, ANIMAL_COUNT, ANIMAL_SPEED, ANIMALS_LOOSE, PENS, inPen, isAnimal,
 } from "../shared/config.js";
 import type {
-  ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView, Weather,
+  AnimalView, ClientMsg, CropView, FxKind, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView, Weather,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
 import { loadProfile, saveProfile, type Profile } from "./store.js";
@@ -91,6 +91,23 @@ interface Villager {
   pause: number;
 }
 
+interface Animal {
+  x: number;
+  y: number;
+  face: number;
+  target: { x: number; y: number };
+  pause: number;
+  kind: number; // index into ANIMAL_KINDS
+  home: number; // its pen
+  loose: boolean; // out wandering the fields (Pet Chase nights)
+}
+
+/** A random spot inside a pen, away from the fence. */
+function penSpot(i: number): { x: number; y: number } {
+  const r = PENS[i];
+  return { x: r.x + 18 + Math.random() * (r.w - 36), y: r.y + 18 + Math.random() * (r.h - 36) };
+}
+
 const WAYPOINTS = villagerWaypoints();
 const randomWaypoint = () => WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
 
@@ -117,6 +134,11 @@ export class Room {
   private night = 0;
   private stealLeft = new Map<number, number>();
   private villagers: Villager[] = [];
+  private animals: Animal[] = Array.from({ length: ANIMAL_COUNT }, (_, i) => {
+    const home = i % PENS.length;
+    const at = penSpot(home);
+    return { ...at, face: Math.random() * 6.28, target: penSpot(home), pause: Math.random() * 3, kind: i % ANIMAL_KINDS.length, home, loose: false };
+  });
   private gear: Gear[] = [];
   private timer: NodeJS.Timeout;
   private tickCount = 0;
@@ -316,7 +338,10 @@ export class Room {
         this.act(p);
         break;
       case "disguise":
-        if (this.phase === "night" && p.role === "raider" && !p.caught) {
+        if (this.phase === "night" && p.role === "raider" && !p.caught && this.mode === "pets") {
+          // Pet Chase: every disguise is a farm animal
+          p.disguise = isAnimal(p.disguise) ? null : ANIMAL_KINDS[Math.floor(Math.random() * ANIMAL_KINDS.length)];
+        } else if (this.phase === "night" && p.role === "raider" && !p.caught) {
           const want = msg.kind === "villager" ? "villager" : "prop";
           const has = p.disguise === "villager" ? "villager" : p.disguise ? "prop" : null;
           if (has === want) p.disguise = null;
@@ -616,6 +641,14 @@ export class Room {
         return this.tell(p, "Just a sleepwalking villager! They wake up grumpy. Wait a moment.");
       }
     }
+    for (const a of this.animals) {
+      const d = Math.hypot(a.x - p.x, a.y - p.y);
+      if (d < CATCH_RANGE && d < bestD && inLantern(p, a)) {
+        p.catchCooldown = WRONG_CATCH_COOLDOWN;
+        a.pause = 1.5;
+        return this.tell(p, `Just a real ${ANIMAL_KINDS[a.kind]}! It runs off squealing. Wait a moment.`);
+      }
+    }
     if (!best) return;
     best.caught = true;
     best.disguise = null;
@@ -651,6 +684,7 @@ export class Room {
       if (crop.growth < max && !crop.withered) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE * (this.weather === "rain" ? RAIN_GROWTH : 1));
     }
 
+    this.moveAnimals(dt);
     if (this.phase === "night") {
       this.moveVillagers(dt);
       this.updateGear(dt);
@@ -667,7 +701,8 @@ export class Room {
       if (p.stuck > 0) p.stuck -= dt;
       if (p.bot) this.thinkBot(p, dt);
       this.move(p, dt);
-      if (this.phase === "night" && p.role === "raider" && !p.caught && p.x < FOREST_W && p.carrying.length) {
+      const home = p.x < FOREST_W || (this.mode === "pets" && inPen(p.x, p.y) >= 0);
+      if (this.phase === "night" && p.role === "raider" && !p.caught && home && p.carrying.length) {
         const value = p.carrying.reduce((s, it) => s + it.value, 0);
         p.nightStolen += value;
         if (!p.bot) {
@@ -675,7 +710,7 @@ export class Room {
           for (const it of p.carrying) this.addToBook(p, it.crop, it.mut);
           this.addXp(p, XP.steal * p.carrying.length);
         }
-        this.broadcast({ t: "event", text: `${p.name} escaped with ${p.carrying.length} crops (${value} coins)` });
+        this.broadcast({ t: "event", text: `${p.name} ${p.x < FOREST_W ? "escaped" : "hid in the pen"} with ${p.carrying.length} crops (${value} coins)` });
         p.carrying = [];
       }
     }
@@ -690,7 +725,7 @@ export class Room {
 
   private move(p: Player, dt: number): void {
     if (p.caught || p.stuck > 0) return;
-    const speed = p.disguise === "villager" ? VILLAGER_SPEED : p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
+    const speed = p.disguise === "villager" ? VILLAGER_SPEED : isAnimal(p.disguise) ? ANIMAL_SPEED : p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
     p.x = clamp(p.x + p.dx * speed * dt, PLAYER_RADIUS, WORLD_W - PLAYER_RADIUS);
     p.y = clamp(p.y + p.dy * speed * dt, PLAYER_RADIUS, WORLD_H - PLAYER_RADIUS);
   }
@@ -710,6 +745,25 @@ export class Room {
       const step = Math.min(d, VILLAGER_SPEED * dt);
       v.x += (dx / d) * step;
       v.y += (dy / d) * step;
+    }
+  }
+
+  /** Pen animals potter about their pen; loose ones (Pet Chase) wander the village. */
+  private moveAnimals(dt: number): void {
+    for (const a of this.animals) {
+      if (a.pause > 0) { a.pause -= dt; continue; }
+      const dx = a.target.x - a.x;
+      const dy = a.target.y - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 4) {
+        a.target = a.loose ? randomWaypoint() : penSpot(a.home);
+        a.pause = 1 + Math.random() * 4;
+        continue;
+      }
+      a.face = Math.atan2(dy, dx);
+      const step = Math.min(d, ANIMAL_SPEED * dt);
+      a.x += (dx / d) * step;
+      a.y += (dy / d) * step;
     }
   }
 
@@ -754,7 +808,12 @@ export class Room {
       raiders = new Set(order.slice(0, raiderCount).map((p) => p.id));
     }
 
-    this.villagers = mode === "haunted" ? [] : Array.from({ length: VILLAGER_COUNT }, () => {
+    // Pet Chase: no sleepwalkers, but some animals get out of their pens
+    this.animals.forEach((a, i) => {
+      a.loose = mode === "pets" && i < ANIMALS_LOOSE;
+      if (a.loose) { a.target = randomWaypoint(); a.pause = 0; }
+    });
+    this.villagers = mode !== "raid" ? [] : Array.from({ length: VILLAGER_COUNT }, () => {
       const at = randomWaypoint();
       return { x: at.x, y: at.y, face: Math.random() * 6.28, target: randomWaypoint(), pause: Math.random() * 2 };
     });
@@ -772,8 +831,16 @@ export class Room {
       if (p.bot || raiders.has(p.id)) {
         p.role = "raider";
         p.lastRaidNight = this.night;
-        p.x = 40 + Math.random() * (FOREST_W - 60);
-        p.y = 80 + Math.random() * (WORLD_H - 160);
+        if (mode === "pets") {
+          // raiders start in a pen, already looking like one of the animals
+          const at = penSpot(Math.floor(Math.random() * PENS.length));
+          p.x = at.x;
+          p.y = at.y;
+          p.disguise = ANIMAL_KINDS[Math.floor(Math.random() * ANIMAL_KINDS.length)];
+        } else {
+          p.x = 40 + Math.random() * (FOREST_W - 60);
+          p.y = 80 + Math.random() * (WORLD_H - 160);
+        }
       } else {
         p.role = p.id === this.ghostId ? "ghost" : "farmer";
         if (p.role === "ghost") p.lastRaidNight = this.night;
@@ -786,6 +853,10 @@ export class Room {
         this.tell(p, `You are the GHOST. Nobody knows. Act next to crops on other farms to wither them (${HAUNT_MAX} at most), then blend in and survive the dawn vote.`, true);
       } else if (mode === "haunted") {
         this.tell(p, "A ghost hides among the farmers tonight. Watch who lingers where crops wither: the ghost glows green in your lantern just after. Vote at dawn.", true);
+      } else if (mode === "pets") {
+        this.tell(p, p.role === "raider"
+          ? "You are a RAIDER disguised as a farm animal (Q to drop or change it). Steal ripe crops and bring them back to a pen or the forest."
+          : "You are a FARMER. Raiders hide among the farm animals tonight: light them up and catch them.", true);
       } else {
         this.tell(p, p.role === "raider"
           ? "You are a RAIDER. Hide as a prop (Q) or walk like a sleepwalker (V), steal ripe crops, run to the forest."
@@ -887,6 +958,7 @@ export class Room {
     // dawn is short, except after a haunted night: then the village votes
     this.timeLeft = this.phaseLen = this.mode === "haunted" ? VOTE_LEN : PHASE_SECONDS.dawn;
     this.villagers = [];
+    for (const a of this.animals) if (a.loose) { a.loose = false; a.target = penSpot(a.home); a.pause = 0; }
     this.gear = this.gear.filter((g) => !g.sprung);
     const all = [...this.players.values()];
     const thief = all.reduce<Player | null>((b, p) => (p.nightStolen > (b?.nightStolen ?? 0) ? p : b), null);
@@ -984,7 +1056,10 @@ export class Room {
       flee();
       return;
     }
-    if (b.carrying.length === 0) {
+    if (b.carrying.length === 0 && this.mode === "pets") {
+      // amble along like one of the animals
+      if (!isAnimal(b.disguise)) b.disguise = ANIMAL_KINDS[Math.floor(Math.random() * ANIMAL_KINDS.length)];
+    } else if (b.carrying.length === 0) {
       if (b.botStyle === "villager") b.disguise = "villager"; // shuffle along like a sleepwalker
       else if (fd < 140) {
         // freeze as a prop until the farmer looks away
@@ -1070,10 +1145,13 @@ export class Room {
     const villagers: VillagerView[] = this.villagers.map((v) => [
       Math.round(v.x), Math.round(v.y), Math.round(v.face * 100), v.pause > 0 ? 0 : 1,
     ]);
+    const animals: AnimalView[] = this.animals.map((a) => [
+      Math.round(a.x), Math.round(a.y), Math.round(a.face * 100), a.pause > 0 ? 0 : 1, a.kind,
+    ]);
     const base = {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
       phaseLen: Math.round(this.phaseLen), weather: this.weather,
-      night: this.night, players, crops, props: this.props, villagers,
+      night: this.night, players, crops, props: this.props, villagers, animals,
       shop: { stock: this.stock, restock: Math.ceil(this.restockLeft) }, mode: this.mode,
       ...(this.phase === "dawn" && this.mode === "haunted" ? { votes: this.tally() } : {}),
     };

@@ -178,8 +178,23 @@ export const SHOP = { x: 980, y: 520 };
 
 export type PropKind = "bale" | "barrel" | "pumpkin";
 export const PROP_KINDS: PropKind[] = ["bale", "barrel", "pumpkin"];
-/** What a raider can look like: a prop, or a sleepwalking villager. */
-export type DisguiseKind = PropKind | "villager";
+/** Farm animals: they live in the pens; on Pet Chase nights raiders can look like them. */
+export type AnimalKind = "chicken" | "pig" | "sheep";
+export const ANIMAL_KINDS: AnimalKind[] = ["chicken", "pig", "sheep"];
+/** What a raider can look like: a prop, a sleepwalking villager, or (on Pet Chase nights) a farm animal. */
+export type DisguiseKind = PropKind | "villager" | AnimalKind;
+export const isAnimal = (k: string | null | undefined): k is AnimalKind => k === "chicken" || k === "pig" || k === "sheep";
+export const ANIMAL_COUNT = 14;
+export const ANIMAL_SPEED = 55; // also the speed of a raider disguised as an animal
+export const ANIMALS_LOOSE = 5; // on a Pet Chase night this many get out and wander the fields
+/** Two fenced animal pens, between the plots and the village path. */
+export const PENS: Rect[] = [
+  { x: 150, y: 290, w: 230, h: 140 },
+  { x: 1230, y: 590, w: 230, h: 140 },
+];
+export function inPen(x: number, y: number): number {
+  return PENS.findIndex((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h);
+}
 
 // Sleepwalking villagers wander the village at night; raiders can blend in with them.
 export const VILLAGER_COUNT = 12;
@@ -217,6 +232,7 @@ export function staticProps(): { x: number; y: number; kind: PropKind }[] {
       if (x > r.x - 40 && x < r.x + r.w + 40 && y > r.y - 50 && y < r.y + r.h + 40) blocked = true;
     }
     if (Math.hypot(x - MARKET.x, y - MARKET.y) < 90 || Math.hypot(x - SHOP.x, y - SHOP.y) < 90) blocked = true;
+    for (const r of PENS) if (x > r.x - 30 && x < r.x + r.w + 30 && y > r.y - 30 && y < r.y + r.h + 30) blocked = true;
     if (blocked) continue;
     out.push({ x: Math.round(x), y: Math.round(y), kind: PROP_KINDS[Math.floor(rnd() * 3)] });
   }

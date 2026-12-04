@@ -36,6 +36,10 @@ node scripts/shield-test.mjs   # beginner shield, over two nights (same server a
 # Haunted Harvest (three players, two haunted nights with dawn votes):
 FAST=1 DAY_S=12 NIGHT_S=16 VOTE_S=10 BOTS=0 NIGHT_MODE=haunted PORT=3001 npm start &
 URL_BASE=ws://localhost:3001 node scripts/haunted-test.mjs
+
+# Pet Chase (two players: animal disguises, pens, a real animal grabbed by mistake, a catch):
+FAST=1 DAY_S=14 NIGHT_S=40 BOTS=0 NIGHT_MODE=pets PORT=3002 npm start &
+URL_BASE=ws://localhost:3002 node scripts/pets-test.mjs
 ```
 
 `NIGHT_MODE=raid|haunted|pets` plays that night mode every night instead of the rotation, and `VOTE_S` sets the length of the dawn vote (test settings).
@@ -122,7 +126,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 | Hay bale where you stand (25 coins, max 3) | B | Bale button |
 | Buy gear | Click an item in the shop list (walk to the shop by day) | Tap the item |
 | Set a bear trap / hang a chime (by day, next to your plot) | T / C | Set trap / Hang chime buttons |
-| Prop disguise (raiders, at night) | Q | Prop button |
+| Prop disguise (raiders, at night; an animal on Pet Chase nights) | Q | Prop / Animal button |
 | Villager disguise (raiders, at night) | V | Villager button |
 | Collection book | K | Book button |
 | Sound on/off | M | 🔊 button |
@@ -148,6 +152,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - **Night modes:** nights 1 and 2 are raids; every third night is special, taking turns: **Haunted Harvest** (night 3, 9, 15...) and **Pet Chase** (night 6, 12...). Haunted Harvest needs 3 connected players; with fewer it becomes a Pet Chase. The top bar names the mode.
 - **Haunted Harvest:** no raiders and no bots. One player (whoever has waited longest) is secretly the **ghost**: everyone else sees a normal farmer. The ghost acts next to crops on other farms to **wither** them (6 a night, one every 10 seconds, the same per-farm cap of 25% of its crops, and the beginner shield applies). Everyone sees the green puff and hears the wail, and the owner is told. Just after a wither the ghost **glows green** for 4 seconds, but only to farmers whose lantern is on them. Dawn becomes a 30-second **vote** (20 in FAST mode): the player with the most votes (at least 2, no tie) is exorcised. If that is the ghost, the curse lifts and every withered crop grows back, and each farmer who voted for the ghost gets 40 coins and 25 XP. Otherwise the ghost is revealed and slips away with 20 coins per withered crop. Withered crops grow no more and are worth nothing; their owner clears them by day.
+- **Pet Chase:** chickens, pigs and sheep live in two fenced pens (one left of the village, one right). On a Pet Chase night 5 of the 14 animals get out and wander the fields, there are no sleepwalkers, and raiders start inside a pen already **disguised as an animal** (Q or the Animal button takes it off or puts a random one on). Disguised raiders move at animal speed (55) without wobbling. Stolen crops count as soon as the raider gets back into **either pen** (or the forest). Farmers catch as usual with the lantern, and grabbing a real animal costs 2.5 seconds. At dawn the animals walk home.
 - Dawn shows the best steal and the best catch.
 - **Day and night:** the last 25 seconds of the day fade to an orange dusk, night darkness deepens over its first seconds and lifts before dawn, and dawn fades from blue to warm light. Fireflies drift over the fields at night.
 - **Weather:** at the start of each day and each night there is a 25% chance of rain until the next phase (🌧 in the top bar). Rain makes crops grow twice as fast. Test setting: `RAIN=1` always rains, `RAIN=0` never.
@@ -186,11 +191,11 @@ src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound ef
               touch.ts (virtual joystick)
 public/       index.html, style.css, manifest.webmanifest, sw.js (service worker), icons/ (compiled JS goes to public/js)
 src/server/   store.ts (player profiles keyed by a hash of the account token)
-scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
+scripts/      smoke-test.mjs, persist-test.mjs, gear-test.mjs, shield-test.mjs, haunted-test.mjs, pets-test.mjs, bot-night.mjs, balance.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.
 
 ## Next
 
-- New night modes: Haunted Harvest and Pet Chase
+- Phaser and Colyseus (see the roadmap)

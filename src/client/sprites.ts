@@ -535,3 +535,52 @@ export function fenceSprite(id: string, part: "post" | "rail"): HTMLCanvasElemen
   if (!f) return null;
   return sprite(`fence:${id}:${part}`, () => render(f[part], f.pal));
 }
+
+// ---------- farm animals (Pet Chase) ----------
+// Facing right; two walk frames that swap the legs.
+const ANIMALS: Record<string, { body: Grid; legs: [Grid, Grid]; pal: Palette }> = {
+  chicken: {
+    body: [
+      "......rr..",
+      ".....rwwk.",
+      ".....wwwwy",
+      "t...wwwww.",
+      "tw.wwwwww.",
+      "twwwwWwww.",
+      ".wwwWWwww.",
+      "..wwwwww..",
+    ],
+    legs: [["....y.y...", "...yy.yy.."], [".....yy...", "....yyy..."]],
+    pal: { w: "#f6f3ea", W: "#d9d2c0", r: "#e0413a", y: "#f2b33d", k: "#1d1d1d", t: "#d9d2c0" },
+  },
+  pig: {
+    body: [
+      "..........PP..",
+      "..pppppppPppP.",
+      ".pppppppppppkp",
+      "tppppppppppppnn",
+      ".pppppppppppnn",
+      "..ppppppppppp.",
+    ],
+    legs: [["...ll....ll...", "...ll....ll..."], ["..ll....ll....", "....ll....ll.."]],
+    pal: { p: "#f4a9b8", P: "#d97f95", k: "#1d1d1d", n: "#e88aa0", t: "#d97f95", l: "#d97f95" },
+  },
+  sheep: {
+    body: [
+      "...wwwwww.....",
+      ".wwwwWwwwwKK..",
+      "wwWwwwwwwwKkK.",
+      "wwwwwwwWwwKKKK",
+      ".wwwWwwwwwKK..",
+      "..wwwwwwww....",
+    ],
+    legs: [["..K..K..K.K...", "..K..K..K.K..."], [".K..K..K.K....", "...K..K..K.K.."]],
+    pal: { w: "#f4f1e6", W: "#d8d3c2", K: "#3a3333", k: "#ffffff" },
+  },
+};
+
+export function animalSprite(kind: string, frame: number): HTMLCanvasElement {
+  const a = ANIMALS[kind] ?? ANIMALS.chicken;
+  const f = frame % 2;
+  return sprite(`animal:${kind}:${f}`, () => render([...a.body, ...a.legs[f]], a.pal));
+}

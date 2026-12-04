@@ -44,6 +44,9 @@ export type CropView = [number, number, number, number, number];
 /** [x, y, face*100, moving 0/1] */
 export type VillagerView = [number, number, number, number];
 
+/** [x, y, face*100, moving 0/1, index into ANIMAL_KINDS] */
+export type AnimalView = [number, number, number, number, number];
+
 export interface PropView { x: number; y: number; kind: PropKind; owner: string | null }
 
 /** Traps are only sent to their owner until they snap shut. */
@@ -77,6 +80,7 @@ export type ServerMsg =
       crops: CropView[];
       props: PropView[];
       villagers: VillagerView[];
+      animals: AnimalView[];
       gear: GearView[];
       shop: { stock: number[]; restock: number }; // crop indices on sale, seconds to the next restock
       mode: NightMode; // tonight's mode (or the last night's, by day)

@@ -38,5 +38,5 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Capacitor config for Android and iOS (config files and README steps; no store accounts needed) (partly: the native android/ and ios/ projects need the user to run `npx cap add` with npm installs, Android Studio or Xcode; the app build was tested by serving mobile/www from another origin against the game server)
 - [x] Electron wrapper for a Steam/desktop build (main.js, README steps) (partly: Electron itself could not be installed here, so the window was not opened; the app:// file server was tested with a stub. Needs the user to run `npm install` in desktop/ and, for Steam, a Steamworks account)
 - [x] Haunted Harvest night mode: one secret ghost sabotages crops, the village votes at dawn
-- [ ] Pet Chase night mode: raiders hide as farm animals among real animals in pens
+- [x] Pet Chase night mode: raiders hide as farm animals among real animals in pens
 - [ ] Move client to Phaser and server to Colyseus if npm installs are available in the build environment; otherwise skip this item and note why

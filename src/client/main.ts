@@ -3,14 +3,14 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind, NIGHT_MODES, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, COSMETICS,
+  type DisguiseKind, NIGHT_MODES, ANIMAL_KINDS, PENS, isAnimal, SHOP_ITEMS, TRAP_RADIUS, MUTATIONS, bookKey, levelFromXp, xpForLevel, SEED_LEVELS, SHIELD_LEVEL, RECONNECT_GRACE, COSMETICS,
 } from "../shared/config.js";
 import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
 import {
   blit, dogSprite, fenceSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
-  stallSprite, treeSprite, villagerSprite, witheredSprite,
+  stallSprite, treeSprite, villagerSprite, witheredSprite, animalSprite,
 } from "./sprites.js";
 
 type State = Extract<ServerMsg, { t: "state" }>;
@@ -426,11 +426,12 @@ function updateHud(): void {
   lvEl.style.setProperty("--xp", `${pct}%`);
   lvEl.title = `Level ${lv}: ${state.me.xp} XP, ${xpForLevel(lv + 1) - state.me.xp} to level ${lv + 1}`;
   const role = $("role");
-  if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3`;
+  if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3${state.mode === "pets" ? " · bring loot to a pen" : ""}`;
   else if (me?.role === "ghost") {
     const h = state.me.haunt;
     role.textContent = `👻 Ghost · ${h && h.left > 0 ? (h.cd > 0 ? `wither in ${h.cd} s` : "wither crops on other farms") : "no strength left"} · ${h?.left ?? 0} left`;
   } else if (me?.role === "farmer" && state.mode === "haunted") role.textContent = "Haunted Harvest · who glows green?";
+  else if (me?.role === "farmer" && state.mode === "pets") role.textContent = "Pet Chase · which animal is a raider?";
   else if (me?.role === "farmer") role.textContent = "Farmer · light up raiders, then catch them";
   else if (state.votes) role.textContent = "Vote: who is the ghost?";
   else role.textContent = "";
@@ -447,8 +448,10 @@ function updateHud(): void {
     const rare = inv.filter((it) => it.mut).length;
     $("inv").textContent = `Basket: ${inv.length} crops, worth ${total}c${rare ? ` (${rare} mutated)` : ""}. Sell at the market.`;
   }
+  const pets = state.mode === "pets" && state.phase === "night";
   $("btn-disguise").style.display = me?.role === "raider" ? "" : "none";
-  $("btn-villager").style.display = me?.role === "raider" ? "" : "none";
+  $("btn-disguise").textContent = pets ? "Animal" : "Prop";
+  $("btn-villager").style.display = me?.role === "raider" && !pets ? "" : "none";
   $("btn-bale").style.display = state.phase === "day" ? "" : "none";
   const day = state.phase === "day";
   const atShop = day && !!me && Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE;
@@ -843,6 +846,9 @@ function drawWorld(t: number): void {
     }
   }
 
+  // animal pens: straw floor, a trough, a wooden fence
+  for (const r of PENS) drawPen(r);
+
   // crops
   for (const [plot, tile, type, progress, mut] of state.crops) {
     const c = tileCenter(plot, tile);
@@ -900,6 +906,12 @@ function drawWorld(t: number): void {
   state.villagers.forEach(([x, y, face, moving], i) => {
     const pos = lerpPos({ id: `v${i}`, x, y });
     drawVillager(pos.x, pos.y, face / 100, moving === 1, t + i * 0.7, null);
+  });
+
+  // farm animals
+  state.animals.forEach(([x, y, face, moving, kind], i) => {
+    const pos = lerpPos({ id: `a${i}`, x, y });
+    drawAnimal(pos.x, pos.y, ANIMAL_KINDS[kind], face / 100, moving === 1, t + i * 0.37, null);
   });
 
   // players
@@ -1044,6 +1056,56 @@ function drawVillager(x: number, y: number, face: number, moving: boolean, t: nu
   }
 }
 
+function drawPen(r: { x: number; y: number; w: number; h: number }): void {
+  ctx.fillStyle = "rgba(196, 160, 82, 0.55)";
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  // straw specks
+  ctx.fillStyle = "rgba(240, 214, 130, 0.7)";
+  for (let i = 0; i < 40; i++) {
+    const sx = r.x + 8 + ((i * 53) % (r.w - 16));
+    const sy = r.y + 8 + ((i * 37) % (r.h - 16));
+    ctx.fillRect(sx, sy, 6, 2);
+  }
+  // trough
+  ctx.fillStyle = "#6b4a2b";
+  ctx.fillRect(r.x + r.w - 58, r.y + 12, 44, 14);
+  ctx.fillStyle = "#4a8fc9";
+  ctx.fillRect(r.x + r.w - 55, r.y + 15, 38, 7);
+  // fence: posts and two rails, with a gap (the gate) in the bottom side
+  ctx.fillStyle = "#8a5a2e";
+  const gate = r.x + r.w / 2;
+  for (const y of [r.y, r.y + r.h]) {
+    for (const yy of [y - 8, y - 2]) {
+      if (y === r.y) ctx.fillRect(r.x, yy, r.w, 3);
+      else { ctx.fillRect(r.x, yy, gate - 22 - r.x, 3); ctx.fillRect(gate + 22, yy, r.x + r.w - gate - 22, 3); }
+    }
+  }
+  for (const x of [r.x, r.x + r.w - 3]) { ctx.fillRect(x, r.y - 8, 3, r.h + 8); }
+  ctx.fillStyle = "#5e3c1c";
+  for (let x = r.x; x <= r.x + r.w; x += 28) {
+    if (Math.abs(x - gate) < 20) continue;
+    ctx.fillRect(x - 2, r.y - 12, 5, 14);
+    ctx.fillRect(x - 2, r.y + r.h - 12, 5, 14);
+  }
+}
+
+/** A farm animal (or a raider dressed as one), waddling when it moves. */
+function drawAnimal(x: number, y: number, kind: string, face: number, moving: boolean, t: number, outline: string | null): void {
+  const bob = moving ? Math.round(Math.sin(t * 10)) : 0;
+  ctx.fillStyle = "rgba(0,0,0,0.22)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 10, kind === "chicken" ? 9 : 14, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  blit(ctx, animalSprite(kind, moving ? Math.floor(t * 6) : 0), x, y - 2 + bob, 2, Math.cos(face) < -0.05);
+  if (outline) {
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawProp(x: number, y: number, kind: DisguiseKind, wobble: number, outline: string | null): void {
   ctx.save();
   ctx.translate(x, y);
@@ -1073,6 +1135,7 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
     if (isMe || ally) outline = "rgba(255,255,255,0.7)";
     else if (me?.role === "farmer" && inLantern(me, p)) outline = "#ff4d4d";
     if (p.disguise === "villager") drawVillager(pos.x, pos.y, p.face, p.moving, t, outline);
+    else if (isAnimal(p.disguise)) drawAnimal(pos.x, pos.y, p.disguise, p.face, p.moving, t, outline);
     else drawProp(pos.x, pos.y, p.disguise, wobble, outline);
     return;
   }
@@ -1248,6 +1311,7 @@ function contextHint(me: PlayerView): string {
   if (state.phase === "night" && !me.caught) {
     if (me.role === "raider") {
       if (me.carrying > 0 && me.x < FOREST_W + 200) return "Run into the forest!";
+      if (me.carrying > 0 && state.mode === "pets" && PENS.some((r) => Math.hypot(me.x - r.x - r.w / 2, me.y - r.y - r.h / 2) < 220)) return "Into the pen!";
       const near = state.crops.some(([pl, ti, , pr]) => {
         if (pr < 100 || pl === me.plot) return false;
         const c = tileCenter(pl, ti);
