@@ -449,7 +449,7 @@ function updateHud(): void {
   lvEl.style.setProperty("--xp-k", String(pct / 100));
   lvEl.title = `Level ${lv}: ${state.me.xp} XP, ${xpForLevel(lv + 1) - state.me.xp} to level ${lv + 1}`;
   const role = $("role");
-  if (me?.role === "raider") role.textContent = me.caught ? "Caught! Wait for dawn." : `Raider · carrying ${me.carrying}/3${state.mode === "pets" ? " · bring loot to a pen" : ""}`;
+  if (me?.role === "raider") role.textContent = me.caught ? "Caught! Watch the others until dawn." : `Raider · carrying ${me.carrying}/3${state.mode === "pets" ? " · bring loot to a pen" : ""}`;
   else if (me?.role === "ghost") {
     const h = state.me.haunt;
     role.textContent = `👻 Ghost · ${h && h.left > 0 ? (h.cd > 0 ? `wither in ${h.cd} s` : "wither crops on other farms") : "no strength left"} · ${h?.left ?? 0} left`;
@@ -602,7 +602,9 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   }
   if (e.repeat) return;
-  if (k === "e" || k === " ") send({ t: "act" });
+  if ((k === "e" || k === " " || k === "arrowright" || k === "d") && !$("spectate").hidden) nextSpectate(1);
+  else if ((k === "arrowleft" || k === "a") && !$("spectate").hidden) nextSpectate(-1);
+  else if (k === "e" || k === " ") send({ t: "act" });
   if (k === "q") send({ t: "disguise", kind: "prop" });
   if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
@@ -617,7 +619,9 @@ window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
 
 initJoystick(canvas, (x, y) => { tapTarget = screenToWorld(x, y); }, () => !!myId);
-$("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "act" }); });
+$("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); if (!$("spectate").hidden) nextSpectate(1); else send({ t: "act" }); });
+$("spec-prev").addEventListener("click", () => nextSpectate(-1));
+$("spec-next").addEventListener("click", () => nextSpectate(1));
 $("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "prop" }); });
 $("btn-villager").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "villager" }); });
 $("btn-bale").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "bale" }); });
@@ -682,7 +686,13 @@ function draw(t: number): void {
   ctx.fillRect(0, 0, W, H);
 
   const me = state?.players.find((p) => p.id === myId);
-  const target = me ? lerpPos(me) : { x: WORLD_W / 2, y: WORLD_H / 2 };
+  const viewer = spectating(me);
+  lastViewer = viewer;
+  const goal = viewer ? lerpPos(viewer) : { x: WORLD_W / 2, y: WORLD_H / 2 };
+  // the camera glides when it switches to someone else (spectating), and sticks to you otherwise
+  if (viewer && viewer !== me) { camGoal.x += (goal.x - camGoal.x) * 0.12; camGoal.y += (goal.y - camGoal.y) * 0.12; }
+  else { camGoal.x = goal.x; camGoal.y = goal.y; }
+  const target = camGoal;
   cam.scale = clamp(Math.min(W, H) / 560, 0.62, 1.5);
   const halfW = W / 2 / cam.scale;
   const halfH = H / 2 / cam.scale;
@@ -704,7 +714,7 @@ function draw(t: number): void {
   drawWorld(t);
   ctx.restore();
 
-  drawSky(me, t, W, H);
+  drawSky(viewer, t, W, H);
   const fk = (performance.now() - flash.t0) / 220;
   if (fk < 1) {
     ctx.fillStyle = `rgba(${flash.color}, ${0.45 * (1 - fk)})`;
@@ -725,6 +735,40 @@ function phaseElapsed(): number {
 const smoothstep = (x: number) => { const k = clamp(x, 0, 1); return k * k * (3 - 2 * k); };
 
 /** Dusk and dawn colour fades, night darkness, fireflies and rain. */
+// ---------- spectating: a caught raider follows other players until dawn ----------
+
+let specId = "";
+let lastViewer: PlayerView | undefined;
+const camGoal = { x: WORLD_W / 2, y: WORLD_H / 2 };
+function specCandidates(): PlayerView[] {
+  return (state?.players ?? []).filter((p) => p.id !== myId && !p.caught && !p.away && p.role !== "none");
+}
+/** Who the camera follows: you, or (when you are a caught raider at night) another player. */
+function spectating(me: PlayerView | undefined): PlayerView | undefined {
+  const on = !!me && !!state && state.phase === "night" && me.caught;
+  $("spectate").hidden = !on;
+  if (!on) { specId = ""; return me; }
+  const list = specCandidates();
+  let target = list.find((p) => p.id === specId);
+  if (!target) {
+    // start with a fellow raider if there is one
+    target = list.find((p) => p.role === me!.role) ?? list[0];
+    specId = target?.id ?? "";
+  }
+  if (!target) return me;
+  const who = target.role === "raider" ? "raider" : target.role === "ghost" ? "ghost" : "farmer";
+  const label = `👁 Watching ${target.name} (${who})`;
+  const el = $("spectate").querySelector("span")!;
+  if (el.textContent !== label) el.textContent = label;
+  return target;
+}
+function nextSpectate(dir: number): void {
+  const list = specCandidates();
+  if (!list.length) return;
+  const i = list.findIndex((p) => p.id === specId);
+  specId = list[(i + dir + list.length) % list.length].id;
+}
+
 function drawSky(me: PlayerView | undefined, t: number, W: number, H: number): void {
   if (!state) return;
   const el = phaseElapsed();
@@ -1460,7 +1504,8 @@ function drawLabels(me: PlayerView): void {
     const isMe = p.id === myId;
     const ally = me.role === p.role && p.role !== "none";
     if (p.disguise && !isMe && !(me.role === "raider" && p.role === "raider")) continue;
-    if (night && !isMe && !ally && Math.hypot(pos.x - me.x, pos.y - me.y) > 120) continue;
+    const view = lastViewer ?? me;
+    if (night && !isMe && !ally && p.id !== view.id && Math.hypot(pos.x - view.x, pos.y - view.y) > 120) continue;
     const label = p.away ? `${p.name} (reconnecting...)` : p.caught ? `${p.name} (caught)` : p.stuck ? `${p.name} (trapped!)` : p.name;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     const w = ctx.measureText(label).width + 10;

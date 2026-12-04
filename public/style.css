@@ -241,3 +241,9 @@ button { font-size: 16px; }
 #nightcard p { font-size: 15px; line-height: 1.4; margin: 6px 0 12px; }
 @media (hover: none) and (orientation: portrait) { #tutorial { bottom: calc(188px + env(safe-area-inset-bottom)); left: 8px; width: calc(100vw - 16px); padding: 8px 10px; } #tutorial p { font-size: 13px; margin: 2px 0 4px; } }
 @media (hover: none) and (max-height: 500px) { #tutorial { bottom: auto; top: 88px; left: 8px; width: 260px; } #tutorial p { font-size: 12px; } }
+
+/* spectating (a caught raider watches others until dawn) */
+#spectate { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; pointer-events: auto; padding: 6px 8px; white-space: nowrap; border: 2px solid #9db8ff; }
+#spectate span { font-size: 14px; }
+#spectate button { padding: 4px 12px; background: #26314a; color: #fff; }
+@media (hover: none) { #spectate { top: auto; bottom: calc(130px + env(safe-area-inset-bottom)); } #spectate button { min-height: 40px; min-width: 44px; } }

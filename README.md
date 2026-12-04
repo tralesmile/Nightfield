@@ -135,6 +135,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 
 ## Rules in this version
 
+- **Spectating:** a caught raider follows the other players until dawn instead of waiting; ◂ ▸ (arrow keys, E or the Act button) switch who you watch.
 - **First-game tutorial:** new players get five short steps on their first day (go to your plot, plant, harvest, sell, buy seeds) and a card explaining their role when the first night starts. Progress is kept in the browser; "Skip tutorial" ends it.
 - **Accounts without passwords:** the browser makes a random secret token, keeps it in localStorage and sends it when joining. Come back with the same browser and you get your farm back: crops, coins, seed pouch, basket, gear, hay bales and collection book, even in a different village (on a new plot there). One account plays in one village at a time; a second tab takes over from the first. Clearing site data or switching browsers starts a new farmer.
 - **Farmer level:** you earn XP for planting (1), harvesting (3), selling (1 per 10 coins), getting stolen crops back to the forest (8 each) and catching a raider (25). Level 2 needs 30 XP, then 90, 180, 300, 450 (15 × L × (L−1) in total). Levels unlock seeds (potato 1, corn 2, pumpkin 3, moonmelon 5) and prop disguises (hay bale and villager 1, barrel 2, pumpkin 4). Your level shows in the top bar (with an XP bar) and on your plot sign, and it is saved with your farm.
