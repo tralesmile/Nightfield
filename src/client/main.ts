@@ -251,6 +251,13 @@ function onMessage(msg: ServerMsg): void {
         if (msg.phase === "dawn") play("dawn");
         if (msg.phase === "night") play("night");
       }
+      if (state && myId) {
+        // floating numbers over your head when coins or XP go up
+        const me = msg.players.find((p) => p.id === myId);
+        const dc = msg.me.coins - state.me.coins, dx = msg.me.xp - state.me.xp;
+        if (me && dc > 0) floats.push({ x: me.x - 10, y: me.y - 50, text: `+${dc}c`, color: "#ffd76a", t0: performance.now() });
+        if (me && dx > 0) floats.push({ x: me.x + 16, y: me.y - 38, text: `+${dx} XP`, color: "#8ef08e", t0: performance.now() + 120 });
+      }
       state = msg;
       updateHud();
       break;
@@ -261,6 +268,7 @@ function onMessage(msg: ServerMsg): void {
       toast(msg.text, msg.big);
       break;
     case "fx": {
+      burst(msg.kind, msg.x, msg.y);
       if (msg.kind === "plant" || msg.kind === "harvest" || msg.kind === "steal") {
         // whoever stands closest to the sound swings a tool
         let best: PlayerView | null = null, bd = 70;
@@ -677,6 +685,14 @@ function draw(t: number): void {
   cam.x = WORLD_W > halfW * 2 ? clamp(target.x, halfW, WORLD_W - halfW) : WORLD_W / 2;
   cam.y = WORLD_H > halfH * 2 ? clamp(target.y, halfH, WORLD_H - halfH) : WORLD_H / 2;
 
+  // a catch nearby shakes the camera for a moment
+  const sk = (performance.now() - shake.t0) / 400;
+  if (sk < 1) {
+    const p = shake.power * (1 - sk);
+    cam.x += Math.sin(sk * 60) * p / cam.scale;
+    cam.y += Math.cos(sk * 47) * p * 0.6 / cam.scale;
+  }
+
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.scale(cam.scale, cam.scale);
@@ -685,6 +701,11 @@ function draw(t: number): void {
   ctx.restore();
 
   drawSky(me, t, W, H);
+  const fk = (performance.now() - flash.t0) / 220;
+  if (fk < 1) {
+    ctx.fillStyle = `rgba(${flash.color}, ${0.45 * (1 - fk)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
   if (state && me) drawLabels(me);
 }
 
@@ -929,6 +950,72 @@ function drawWorld(t: number): void {
   const me = state.players.find((p) => p.id === myId);
   drawDust();
   for (const p of [...state.players].sort((a, b) => a.y - b.y)) drawPlayer(p, me, t);
+  drawParticles();
+}
+
+// ---------- juice: floating numbers, particle bursts, screen shake ----------
+
+const floats: { x: number; y: number; text: string; color: string; t0: number }[] = [];
+const particles: { x: number; y: number; vx: number; vy: number; color: string; t0: number; life: number; size: number }[] = [];
+let shake = { t0: 0, power: 0 };
+let flash = { t0: 0, color: "255,255,255" };
+
+function burst(kind: string, x: number, y: number): void {
+  const now = performance.now();
+  const spray = (n: number, colors: string[], speed: number, life: number, size = 3, up = 60) => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8);
+      particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, color: colors[i % colors.length], t0: now, life: life * (0.7 + Math.random() * 0.6), size });
+    }
+  };
+  if (kind === "harvest") spray(14, ["#8fd46a", "#4fa83a", "#ffe066", "#ffffff"], 110, 650);
+  else if (kind === "plant") spray(8, ["#7a5232", "#5c3b21", "#8d633d"], 70, 420, 3, 40);
+  else if (kind === "sell" || kind === "buy") spray(10, ["#ffd76a", "#f4b400", "#fff3b0"], 100, 600);
+  else if (kind === "steal") spray(8, ["#c9a46a", "#ffd76a"], 80, 500);
+  else if (kind === "level") spray(24, ["#8ef08e", "#ffd76a", "#9ec5ff", "#ffffff"], 160, 900, 4, 90);
+  else if (kind === "catch") {
+    spray(22, ["#ff5a4d", "#ffd76a", "#ffffff"], 170, 700, 4, 30);
+    const me = state?.players.find((p) => p.id === myId);
+    const d = me ? Math.hypot(me.x - x, me.y - y) : 0;
+    if (d < 500) { shake = { t0: now, power: 9 * (1 - d / 500) + 2 }; flash = { t0: now, color: "255,255,255" }; }
+  }
+  if (particles.length > 300) particles.splice(0, particles.length - 300);
+}
+
+function drawParticles(): void {
+  const now = performance.now();
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    const k = (now - p.t0) / p.life;
+    if (k >= 1) { particles.splice(i, 1); continue; }
+    const s = (now - p.t0) / 1000;
+    const x = p.x + p.vx * s, y = p.y + p.vy * s + 260 * s * s;
+    ctx.globalAlpha = 1 - k * k;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(Math.round(x - p.size / 2), Math.round(y - p.size / 2), p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Floating +coins / +XP text, drawn above the darkness. */
+function drawFloats(): void {
+  const now = performance.now();
+  ctx.textAlign = "center";
+  ctx.font = "bold 15px system-ui";
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i];
+    const k = (now - f.t0) / 1100;
+    if (k >= 1) { floats.splice(i, 1); continue; }
+    if (k < 0) continue;
+    const y = f.y - 34 * (1 - (1 - k) * (1 - k));
+    ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(20, 16, 10, 0.85)";
+    ctx.strokeText(f.text, f.x, y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, y);
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** Tool swings (after planting, harvesting or stealing) and dust puffs behind runners. */
@@ -1379,6 +1466,7 @@ function drawLabels(me: PlayerView): void {
     ctx.fillText(label, pos.x, pos.y + 32);
   }
   drawRipples(performance.now() / 1000);
+  drawFloats();
   const hint = contextHint(me);
   const mp = smooth.get(me.id) ?? me;
   if (hint) {

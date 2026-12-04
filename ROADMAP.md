@@ -48,7 +48,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Plots and crops: raised soil rows with shading, wooden border and shadow; four growth stages (seed, sprout, leafy, ripe) with a small pop when a crop changes stage
 - [x] Characters: bigger, clearer farmer sprites, idle bob, a tool swing when planting or harvesting, hats and outfits that read at a glance
 - [x] Night lighting: a light map with soft warm lantern beams, pools of light from ripe crops and market lamps, a blue moonlit colour grade, and rain splashes on the ground
-- [ ] Juice: floating +coins and +XP numbers, a burst when harvesting, screen shake and flash on a catch, dust when running
+- [x] Juice: floating +coins and +XP numbers, a burst when harvesting, screen shake and flash on a catch, dust when running
 - [ ] Pixel font for the HUD and buttons, generated in code (no font downloads)
 - [ ] First-game tutorial: short steps for the first day and an explanation before the first night
 - [ ] Background music for day and night, generated with Web Audio, following the mute button
