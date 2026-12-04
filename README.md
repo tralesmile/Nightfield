@@ -160,7 +160,7 @@ npm run dist                # unpacked app in desktop/dist/ (dist:win, dist:mac,
 - **Weather:** at the start of each day and each night there is a 25% chance of rain until the next phase (🌧 in the top bar). Rain makes crops grow twice as fast. Test setting: `RAIN=1` always rains, `RAIN=0` never.
 - **Cosmetics** (the shop's **Style ▸** button): hats (red cap 60, beanie 60, flower crown 90, top hat 150, golden crown 400), outfit colours (40 to 60) and plot fences (white picket 80, hedge 100, stone wall 140). Bought with coins at the shop by day, worn or taken off at any time, saved with your profile. They change looks only, nothing that wins a night, and raiders wear their mask instead of a hat.
 - **Pixel art:** every sprite (farmers with walk frames and hats or masks, crops at three growth stages and ripe, props, market stalls, trees, sleepwalkers, the guard dog, grass, path and soil tiles) is drawn in code from small letter grids onto offscreen canvases and scaled up without smoothing. No image files.
-- Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. The mute choice is remembered.
+- Sound effects are made in the browser with the Web Audio API (no audio files): plant, harvest, buy, sell, steal, catch, bark, chime, trap snap, nightfall and a dawn jingle. Barks and catches are quieter the farther away they are. Background music is composed on the fly the same way: a bouncy tune by day, slow minor pads and bells at night, crossfading at dusk and dawn. The mute button (M) silences both, and the choice is remembered.
 
 ## Balance
 
@@ -188,7 +188,7 @@ Numbers from the balance pass (`node scripts/balance.mjs` prints this table from
 ```
 src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (messages)
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
-src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects),
+src/client/   main.ts (input, canvas drawing, HUD), sound.ts (Web Audio sound effects), music.ts (day and night music),
               sprites.ts (pixel-art sprites drawn in code from letter grids, with walk frames),
               tutorial.ts (first-game steps and the first-night card), world.ts (the village background: grass, path, square, pond, cottages, trees),
               touch.ts (virtual joystick)

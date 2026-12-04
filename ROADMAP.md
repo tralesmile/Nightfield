@@ -51,7 +51,7 @@ Rules for every item: keep `npm run build` passing, keep `node scripts/smoke-tes
 - [x] Juice: floating +coins and +XP numbers, a burst when harvesting, screen shake and flash on a catch, dust when running
 - [x] Pixel font for the HUD and buttons, generated in code (no font downloads)
 - [x] First-game tutorial: short steps for the first day and an explanation before the first night
-- [ ] Background music for day and night, generated with Web Audio, following the mute button
+- [x] Background music for day and night, generated with Web Audio, following the mute button
 - [ ] Spectator view for caught raiders: follow other players until dawn instead of waiting
 - [ ] Bots fill small villages so two friends still get a full night (bots leave when real players join)
 - [ ] Hosting walkthrough: a step-by-step guide to put the game online (partly: needs the user to create the hosting account and deploy)
