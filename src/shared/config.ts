@@ -76,6 +76,37 @@ export function tileCenter(plot: number, tile: number): { x: number; y: number }
   return { x: r.x + cx * TILE + TILE / 2, y: r.y + cy * TILE + TILE / 2 };
 }
 
+// Shop gear, bought by day. Traps and chimes go in your pocket; place them near your plot.
+export type GearKind = "trap" | "chime" | "dog";
+export interface ShopItem { id: "bale" | GearKind; name: string; cost: number; max: number; desc: string }
+export const SHOP_ITEMS: ShopItem[] = [
+  { id: "bale", name: "Hay bale", cost: BALE_COST, max: MAX_BALES, desc: "A hiding spot by your plot" },
+  { id: "trap", name: "Bear trap", cost: 40, max: 3, desc: "Holds a raider for 3 s. Only you see it" },
+  { id: "chime", name: "Noise chime", cost: 30, max: 2, desc: "Pings you when a raider passes" },
+  { id: "dog", name: "Guard dog", cost: 120, max: 1, desc: "Barks when a raider moves near your plot" },
+];
+export const TRAP_STUN = 3; // seconds
+export const TRAP_RADIUS = 22;
+export const CHIME_RANGE = 80;
+export const CHIME_COOLDOWN = 6;
+export const DOG_RANGE = 180; // from the middle of your plot
+export const DOG_COOLDOWN = 4;
+export const GEAR_PLACE_RANGE = 70; // how far from your plot's edge you may place gear
+
+/** Distance from a point to a plot's rectangle (0 when inside). */
+export function distToPlot(plot: number, x: number, y: number): number {
+  const r = plotRect(plot);
+  const dx = Math.max(r.x - x, 0, x - (r.x + r.w));
+  const dy = Math.max(r.y - y, 0, y - (r.y + r.h));
+  return Math.hypot(dx, dy);
+}
+
+/** Where a plot's guard dog sits. */
+export function dogSpot(plot: number): { x: number; y: number } {
+  const r = plotRect(plot);
+  return { x: r.x + r.w + 22, y: r.y + r.h / 2 };
+}
+
 export const MARKET = { x: 620, y: 520 };
 export const SHOP = { x: 980, y: 520 };
 

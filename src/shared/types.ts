@@ -1,6 +1,6 @@
 // Messages between client and server (JSON over WebSocket).
 
-import type { DisguiseKind, PropKind } from "./config.js";
+import type { DisguiseKind, GearKind, PropKind } from "./config.js";
 
 export type Phase = "day" | "night" | "dawn";
 export type Role = "none" | "farmer" | "raider";
@@ -24,6 +24,7 @@ export interface PlayerView {
   moving: boolean;
   carrying: number;
   caught: boolean;
+  stuck: boolean; // held by a bear trap
   plot: number; // -1 for bots
   bot: boolean;
 }
@@ -36,10 +37,15 @@ export type VillagerView = [number, number, number, number];
 
 export interface PropView { x: number; y: number; kind: PropKind; owner: string | null }
 
+/** Traps are only sent to their owner until they snap shut. */
+export interface GearView { k: GearKind; x: number; y: number; plot: number; mine?: 1; sprung?: 1 }
+
 export interface MeView {
   coins: number;
   inv: Item[];
   seed: number;
+  pocket: { trap: number; chime: number };
+  owned: Record<string, number>; // shop item id -> how many you have (placed + in pocket)
 }
 
 export type ServerMsg =
@@ -54,10 +60,13 @@ export type ServerMsg =
       crops: CropView[];
       props: PropView[];
       villagers: VillagerView[];
+      gear: GearView[];
       me: MeView;
     }
   | { t: "chat"; from: string; color: string; text: string }
-  | { t: "event"; text: string; big?: boolean };
+  | { t: "event"; text: string; big?: boolean }
+  /** A one-off effect: a ripple on screen and a sound. */
+  | { t: "fx"; kind: "bark" | "chime" | "trap"; x: number; y: number };
 
 export type ClientMsg =
   | { t: "join"; name: string }
@@ -66,4 +75,6 @@ export type ClientMsg =
   | { t: "disguise"; kind?: "prop" | "villager" }
   | { t: "seed"; i: number }
   | { t: "bale" }
+  | { t: "buy"; item: string }
+  | { t: "place"; kind: "trap" | "chime" }
   | { t: "chat"; text: string };

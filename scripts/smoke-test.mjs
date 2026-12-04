@@ -2,55 +2,13 @@
 //   FAST=1 node dist/server/index.js   then   node scripts/smoke-test.mjs
 // Two simulated players plant, harvest, sell, then play one night (steal + catch).
 
-import { tileCenter, MARKET, FOREST_W } from "../public/js/shared/config.js";
+import { client, check, finish, log, sleep, waitFor } from "./lib.mjs";
+import { tileCenter, plotRect, MARKET, SHOP, FOREST_W } from "../public/js/shared/config.js";
 
-const URL_BASE = process.env.URL_BASE ?? "ws://localhost:3000";
 const ROOM = "TEST" + Math.floor(Math.random() * 1000);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const log = (...a) => console.log(new Date().toISOString().slice(14, 19), ...a);
-let failed = false;
-const check = (ok, what) => { console.log(ok ? "  PASS" : "  FAIL", what); if (!ok) failed = true; };
 
-function client(name) {
-  const c = { name, id: "", state: null, events: [] };
-  c.ws = new WebSocket(`${URL_BASE}/ws?room=${ROOM}`);
-  c.send = (m) => c.ws.send(JSON.stringify(m));
-  c.ready = new Promise((res) => {
-    c.ws.onopen = () => c.send({ t: "join", name });
-    c.ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.t === "welcome") { c.id = m.id; res(); }
-      if (m.t === "state") c.state = m;
-      if (m.t === "event") { c.events.push(m.text); }
-    };
-  });
-  c.me = () => c.state?.players.find((p) => p.id === c.id);
-  c.moveTo = async (x, y, tol = 8, maxMs = 15000) => {
-    const t0 = Date.now();
-    while (Date.now() - t0 < maxMs) {
-      const me = c.me();
-      if (me) {
-        const dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy);
-        if (d < tol) { c.send({ t: "input", dx: 0, dy: 0 }); return true; }
-        c.send({ t: "input", dx: dx / d, dy: dy / d });
-      }
-      await sleep(60);
-    }
-    c.send({ t: "input", dx: 0, dy: 0 });
-    return false;
-  };
-  return c;
-}
-
-async function waitFor(fn, ms, what) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(100); }
-  log("timeout waiting for", what);
-  return false;
-}
-
-const a = client("Ana");
-const b = client("Boris");
+const a = client("Ana", ROOM);
+const b = client("Boris", ROOM);
 await Promise.all([a.ready, b.ready]);
 await waitFor(() => a.state && b.state, 3000, "state");
 log("joined room", ROOM, "plots", a.me().plot, b.me().plot);
@@ -69,21 +27,54 @@ for (const c of [a, b]) {
 check(a.state.crops.filter((x) => x[0] === a.me().plot).length === 4, "Ana planted 4 crops");
 check(a.state.me.coins === 10, `Ana paid 20 coins for seeds (has ${a.state.me.coins})`);
 
-await waitFor(() => a.state.crops.filter((x) => x[0] === a.me().plot && x[3] >= 100).length === 4, 15000, "ripe");
+await waitFor(() => a.state.crops.filter((x) => x[3] >= 100).length === 8, 15000, "ripe");
 log("crops ripe");
-// Ana harvests 2 and sells
-for (let t = 0; t < 2; t++) {
-  const p = tileCenter(a.me().plot, t);
-  await a.moveTo(p.x, p.y);
-  a.send({ t: "act" });
-  await sleep(150);
-}
-check(a.state.me.inv.length === 2, "Ana harvested 2 crops");
-await a.moveTo(MARKET.x, MARKET.y + 30, 10);
-const before = a.state.me.coins;
-a.send({ t: "act" });
-await sleep(300);
-check(a.state.me.coins > before, `selling earned coins (${before} -> ${a.state.me.coins})`);
+// Both harvest everything and sell (in parallel to save day time)
+await Promise.all([a, b].map(async (c) => {
+  for (let t = 0; t < 4; t++) {
+    const p = tileCenter(c.me().plot, t);
+    await c.moveTo(p.x, p.y);
+    c.send({ t: "act" });
+    await sleep(150);
+  }
+}));
+check(a.state.me.inv.length === 4, "Ana harvested 4 crops");
+await Promise.all([a, b].map(async (c) => {
+  await c.moveTo(MARKET.x + (c === a ? -20 : 20), MARKET.y + 30, 10);
+  const before = c.state.me.coins;
+  c.send({ t: "act" });
+  await sleep(300);
+  check(c.state.me.coins > before, `${c.name}: selling earned coins (${before} -> ${c.state.me.coins})`);
+}));
+
+// Shop: each buys a bear trap, sets it beside their plot, and replants two carrots
+const trapAt = (c) => { const r = plotRect(c.me().plot); return { x: r.x + r.w / 2, y: r.y - 30 }; };
+await Promise.all([a, b].map(async (c) => {
+  await c.moveTo(SHOP.x + (c === a ? -20 : 20), SHOP.y + 30, 10);
+  c.send({ t: "buy", item: "trap" });
+  await sleep(250);
+  check(c.state.me.pocket.trap === 1, `${c.name}: bought a bear trap`);
+  if (c.state.me.coins < 120) {
+    c.send({ t: "buy", item: "dog" });
+    await sleep(200);
+    check(c.state.me.owned.dog === 0, `${c.name}: cannot buy a guard dog without 120 coins`);
+  }
+  c.send({ t: "place", kind: "trap" });
+  await sleep(200);
+  check(c.state.me.pocket.trap === 1, `${c.name}: cannot place a trap away from their plot`);
+  const at = trapAt(c);
+  await c.moveTo(at.x, at.y, 6);
+  c.send({ t: "place", kind: "trap" });
+  await sleep(250);
+  check(c.state.me.pocket.trap === 0 && c.state.gear.some((g) => g.k === "trap" && g.mine), `${c.name}: trap placed`);
+  for (let t = 5; t < 7; t++) {
+    const p = tileCenter(c.me().plot, t);
+    await c.moveTo(p.x, p.y);
+    c.send({ t: "act" });
+    await sleep(150);
+  }
+}));
+check(!a.state.gear.some((g) => g.k === "trap" && !g.mine), "other players' traps are hidden");
 
 // Night
 log("waiting for night...");
@@ -99,6 +90,16 @@ check(a.state.villagers.length === 12, `12 sleepwalking villagers at night (${a.
 const v0 = JSON.stringify(a.state.villagers);
 await sleep(1200);
 check(JSON.stringify(a.state.villagers) !== v0, "villagers wander");
+
+// raider walks into the farmer's bear trap
+const tp = trapAt(farmer);
+await raider.moveTo(tp.x, tp.y + 200, 10, 20000); // approach from below so the path misses the trap
+await raider.moveTo(tp.x, tp.y, 6, 3000);
+await sleep(200);
+check(raider.me().stuck === true, "bear trap holds the raider");
+check(raider.state.gear.some((g) => g.k === "trap" && g.sprung && !g.mine), "sprung trap is visible to everyone");
+await sleep(3200);
+check(raider.me().stuck === false, "raider is free after 3 seconds");
 
 // raider steals one ripe crop from the farmer
 const victimPlot = farmer.me().plot;
@@ -133,7 +134,4 @@ check(raider.me().caught === true, "farmer caught the raider");
 check(raider.me().carrying === 0, "caught raider dropped the crop");
 check(farmer.events.some((e) => e.includes("caught")), "catch was announced");
 
-a.ws.close();
-b.ws.close();
-console.log(failed ? "\nSOME CHECKS FAILED" : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish([a, b]);

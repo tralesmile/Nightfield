@@ -3,9 +3,9 @@
 import {
   ACT_RANGE, CATCH_RANGE, CROPS, FOREST_W, LANTERN_HALF_ANGLE, LANTERN_RANGE, MARKET, PLOT_COLS,
   PLOT_ROWS, SHOP, STATION_RANGE, TILE, WORLD_H, WORLD_W, inLantern, plotRect, tileCenter,
-  type DisguiseKind,
+  type DisguiseKind, SHOP_ITEMS, TRAP_RADIUS,
 } from "../shared/config.js";
-import type { ClientMsg, PlayerView, ServerMsg } from "../shared/types.js";
+import type { ClientMsg, GearView, PlayerView, ServerMsg } from "../shared/types.js";
 
 type State = Extract<ServerMsg, { t: "state" }>;
 
@@ -24,6 +24,8 @@ let tapTarget: { x: number; y: number } | null = null;
 let lastSent = { dx: 0, dy: 0 };
 let cam = { x: WORLD_W / 2, y: WORLD_H / 2, scale: 1 };
 let dpr = 1;
+/** Short-lived ripples from barks, chimes and traps. */
+const ripples: { kind: string; x: number; y: number; t0: number }[] = [];
 
 // ---------- join screen ----------
 
@@ -71,6 +73,7 @@ function onMessage(msg: ServerMsg): void {
       $("join").hidden = true;
       $("hud").hidden = false;
       buildSeedButtons();
+      buildShop();
       toast(`Joined village ${msg.room}. Invite friends with the link!`);
       break;
     case "reject":
@@ -86,10 +89,26 @@ function onMessage(msg: ServerMsg): void {
     case "event":
       toast(msg.text, msg.big);
       break;
+    case "fx":
+      ripples.push({ kind: msg.kind, x: msg.x, y: msg.y, t0: performance.now() / 1000 });
+      if (ripples.length > 20) ripples.shift();
+      break;
   }
 }
 
 // ---------- HUD ----------
+
+function buildShop(): void {
+  const box = $("shop-items");
+  box.innerHTML = "";
+  for (const it of SHOP_ITEMS) {
+    const b = document.createElement("button");
+    b.dataset.id = it.id;
+    b.innerHTML = `<b>${it.name}</b> <span class="cost">${it.cost}c</span> <span class="own"></span><small>${it.desc}</small>`;
+    b.addEventListener("click", () => send({ t: "buy", item: it.id }));
+    box.appendChild(b);
+  }
+}
 
 function buildSeedButtons(): void {
   const box = $("seeds");
@@ -128,6 +147,22 @@ function updateHud(): void {
   $("btn-disguise").style.display = me?.role === "raider" ? "" : "none";
   $("btn-villager").style.display = me?.role === "raider" ? "" : "none";
   $("btn-bale").style.display = state.phase === "day" ? "" : "none";
+  const day = state.phase === "day";
+  const atShop = day && !!me && Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE;
+  $("shop").hidden = !atShop;
+  if (atShop) {
+    $("shop-items").querySelectorAll("button").forEach((b) => {
+      const it = SHOP_ITEMS.find((x) => x.id === (b as HTMLElement).dataset.id)!;
+      const own = state!.me.owned[it.id] ?? 0;
+      b.querySelector(".own")!.textContent = `${own}/${it.max}`;
+      (b as HTMLButtonElement).disabled = own >= it.max || state!.me.coins < it.cost;
+    });
+  }
+  const pk = state.me.pocket;
+  $("btn-trap").textContent = `Set trap ×${pk.trap}`;
+  $("btn-chime").textContent = `Hang chime ×${pk.chime}`;
+  $("btn-trap").hidden = !(day && pk.trap > 0);
+  $("btn-chime").hidden = !(day && pk.chime > 0);
 }
 
 let bannerTimer = 0;
@@ -204,6 +239,8 @@ window.addEventListener("keydown", (e) => {
   if (k === "q") send({ t: "disguise", kind: "prop" });
   if (k === "v") send({ t: "disguise", kind: "villager" });
   if (k === "b") send({ t: "bale" });
+  if (k === "t") send({ t: "place", kind: "trap" });
+  if (k === "c") send({ t: "place", kind: "chime" });
   if (k >= "1" && k <= "5") send({ t: "seed", i: Number(k) - 1 });
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -217,6 +254,8 @@ $("btn-act").addEventListener("pointerdown", (e) => { e.stopPropagation(); send(
 $("btn-disguise").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "prop" }); });
 $("btn-villager").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "disguise", kind: "villager" }); });
 $("btn-bale").addEventListener("pointerdown", (e) => { e.stopPropagation(); send({ t: "bale" }); });
+$("btn-trap").addEventListener("click", () => send({ t: "place", kind: "trap" }));
+$("btn-chime").addEventListener("click", () => send({ t: "place", kind: "chime" }));
 
 function screenToWorld(sx: number, sy: number): { x: number; y: number } {
   return {
@@ -390,7 +429,10 @@ function drawWorld(t: number): void {
 
   // stations
   station(MARKET.x, MARKET.y, "#d9534f", "MARKET", "sell crops");
-  station(SHOP.x, SHOP.y, "#4f7bd9", "SHOP", `hay bale ${25}c`);
+  station(SHOP.x, SHOP.y, "#4f7bd9", "SHOP", "seeds & gear");
+
+  // traps, chimes and guard dogs
+  for (const g of state.gear) drawGear(g, t);
 
   // props
   for (const pr of state.props) drawProp(pr.x, pr.y, pr.kind, 0, null);
@@ -423,6 +465,99 @@ function station(x: number, y: number, color: string, title: string, sub: string
   ctx.fillText(title, x, y - 15);
   ctx.font = "11px system-ui";
   ctx.fillText(sub, x, y + 12);
+}
+
+function drawGear(g: GearView, t: number): void {
+  const { x, y } = g;
+  if (g.k === "trap") {
+    ctx.globalAlpha = g.sprung ? 1 : 0.85;
+    ctx.strokeStyle = "#8d949e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (g.sprung) {
+      ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y);
+    } else {
+      ctx.arc(x, y, TRAP_RADIUS - 8, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#c9cfd6";
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const r = TRAP_RADIUS - 8;
+      if (g.sprung) {
+        const tx = x - 11 + i * 3;
+        ctx.beginPath(); ctx.moveTo(tx, y); ctx.lineTo(tx + 1.5, y - 4); ctx.lineTo(tx + 3, y); ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        ctx.lineTo(x + Math.cos(a + 0.2) * (r - 6), y + Math.sin(a + 0.2) * (r - 6));
+        ctx.lineTo(x + Math.cos(a + 0.4) * r, y + Math.sin(a + 0.4) * r);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = "#6d737c";
+    circle(x, y, 3);
+    ctx.globalAlpha = 1;
+  } else if (g.k === "chime") {
+    ctx.fillStyle = "#6b4a2b";
+    ctx.fillRect(x - 2, y - 26, 4, 30);
+    ctx.fillRect(x - 2, y - 26, 14, 3);
+    const sway = Math.sin(t * 2 + x) * 2;
+    ctx.strokeStyle = "#cfd8e6";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#d9b84a";
+    for (let i = 0; i < 3; i++) {
+      const bx = x + 4 + i * 4 + sway;
+      ctx.beginPath(); ctx.moveTo(x + 4 + i * 4, y - 23); ctx.lineTo(bx, y - 14 + i * 2); ctx.stroke();
+      ctx.fillRect(bx - 1.5, y - 14 + i * 2, 3, 7);
+    }
+  } else {
+    // guard dog, sitting
+    const wag = Math.sin(t * 8) * 0.5;
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath(); ctx.ellipse(x, y + 10, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#7a4e2a";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x + 8, y + 4); ctx.lineTo(x + 14 + wag * 4, y - 4); ctx.stroke();
+    ctx.fillStyle = "#a8703f";
+    ctx.beginPath(); ctx.ellipse(x, y + 2, 10, 9, 0, 0, Math.PI * 2); ctx.fill();
+    circle(x - 4, y - 9, 7);
+    ctx.fillStyle = "#7a4e2a";
+    ctx.beginPath(); ctx.ellipse(x - 10, y - 9, 3, 6, 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 2, y - 10, 3, 6, -0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#222";
+    circle(x - 6, y - 10, 1.4);
+    circle(x - 9, y - 6, 1.8);
+    ctx.fillStyle = "#d9433a";
+    ctx.fillRect(x - 9, y - 3, 10, 2);
+  }
+}
+
+/** Ripples from barks, chimes and traps: drawn above the darkness so they show at night. */
+function drawRipples(now: number): void {
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    const age = now - r.t0;
+    if (age > 1.4) { ripples.splice(i, 1); continue; }
+    const color = r.kind === "bark" ? "255, 170, 60" : r.kind === "chime" ? "140, 200, 255" : "255, 80, 80";
+    for (let k = 0; k < 3; k++) {
+      const a = age - k * 0.18;
+      if (a < 0) continue;
+      ctx.strokeStyle = `rgba(${color}, ${Math.max(0, 1 - a / 1.2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, 12 + a * 90, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = Math.max(0, 1 - age / 1.4);
+    ctx.fillStyle = `rgb(${color})`;
+    ctx.font = "bold 16px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText(r.kind === "bark" ? "WOOF!" : r.kind === "chime" ? "ding!" : "SNAP!", r.x, r.y - 30 - age * 20);
+    ctx.globalAlpha = 1;
+  }
 }
 
 /** A sleepwalker in a nightgown and nightcap, arms stretched out ahead. */
@@ -655,7 +790,7 @@ function drawLabels(me: PlayerView): void {
     const ally = me.role === p.role && p.role !== "none";
     if (p.disguise && !isMe && !(me.role === "raider" && p.role === "raider")) continue;
     if (night && !isMe && !ally && Math.hypot(pos.x - me.x, pos.y - me.y) > 120) continue;
-    const label = p.caught ? `${p.name} (caught)` : p.name;
+    const label = p.caught ? `${p.name} (caught)` : p.stuck ? `${p.name} (trapped!)` : p.name;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     const w = ctx.measureText(label).width + 10;
     roundRect(pos.x - w / 2, pos.y + 18, w, 16, 5);
@@ -663,6 +798,7 @@ function drawLabels(me: PlayerView): void {
     ctx.fillStyle = "#fff";
     ctx.fillText(label, pos.x, pos.y + 30);
   }
+  drawRipples(performance.now() / 1000);
   const hint = contextHint(me);
   const mp = smooth.get(me.id) ?? me;
   if (hint) {
@@ -683,7 +819,7 @@ function contextHint(me: PlayerView): string {
   const act = touch ? "Act" : "E";
   if (state.phase === "day") {
     if (Math.hypot(me.x - MARKET.x, me.y - MARKET.y) < STATION_RANGE) return state.me.inv.length ? `${act}: sell basket` : "";
-    if (Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE) return `${act}: buy a hay bale`;
+    if (Math.hypot(me.x - SHOP.x, me.y - SHOP.y) < STATION_RANGE) return "";
     if (me.plot >= 0) {
       for (let tIdx = 0; tIdx < PLOT_COLS * PLOT_ROWS; tIdx++) {
         const c = tileCenter(me.plot, tIdx);

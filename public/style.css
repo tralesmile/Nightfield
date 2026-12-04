@@ -43,3 +43,21 @@ button:active { transform: translateY(1px); }
 #buttons .big { width: 76px; height: 76px; border-radius: 50%; font-size: 18px; }
 @media (hover: hover) and (pointer: fine) { #buttons { display: none; } }
 @media (max-width: 700px) { #help { display: none; } #inv { top: 54px; } #seeds { top: 54px; } }
+
+.card { background: rgba(10, 14, 24, 0.85); border-radius: 12px; padding: 10px; }
+.card h3 { margin: 0 0 6px; font-size: 15px; color: #f4d35e; }
+#shop { position: absolute; right: 10px; top: 60px; width: 250px; pointer-events: auto; }
+#shop-items { display: flex; flex-direction: column; gap: 6px; }
+#shop-items button { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 8px; text-align: left; font-size: 13px; padding: 6px 8px; background: #26314a; color: #fff; font-weight: 500; }
+#shop-items button small { grid-column: 1 / -1; color: #aab6d3; font-size: 11px; }
+#shop-items button .cost { color: #f4d35e; font-weight: 700; }
+#shop-items button .own { color: #8fa0c4; }
+#shop-items button:disabled { opacity: .45; cursor: default; }
+#gearbtns { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; gap: 8px; }
+#gearbtns button { font-size: 13px; }
+@media (max-width: 700px) {
+  #shop { top: 214px; right: 50%; transform: translateX(50%); width: min(330px, 92vw); }
+  #shop-items button small { display: none; }
+  #gearbtns { bottom: 128px; }
+  #toasts { bottom: 180px; }
+}

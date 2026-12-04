@@ -22,8 +22,14 @@ Test settings (environment variables): `PORT`, `FAST=1`, `DAY_S` and `NIGHT_S` (
 
 ```bash
 FAST=1 DAY_S=75 NIGHT_S=40 BOTS=0 npm start &
-node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, steal, catch
+node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, trap, steal, catch
+
+# shop gear (chime, guard dog, limits) needs a rich test village:
+FAST=1 DAY_S=15 NIGHT_S=20 BOTS=0 START_COINS=1000 npm start &
+node scripts/gear-test.mjs
 ```
+
+`START_COINS` sets each new player's coins (a test setting).
 
 ## Controls
 
@@ -32,7 +38,9 @@ node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, ste
 | Move | WASD or arrows | Tap where to go |
 | Plant / harvest / sell / steal / catch | E or Space | Act button |
 | Choose seed | 1 to 5 | Seed buttons |
-| Hay bale (25 coins, max 3) | B | Bale button |
+| Hay bale where you stand (25 coins, max 3) | B | Bale button |
+| Buy gear | Click an item in the shop list (walk to the shop by day) | Tap the item |
+| Set a bear trap / hang a chime (by day, next to your plot) | T / C | Set trap / Hang chime buttons |
 | Prop disguise (raiders, at night) | Q | Prop button |
 | Villager disguise (raiders, at night) | V | Villager button |
 | Chat | Enter | |
@@ -45,6 +53,7 @@ node scripts/smoke-test.mjs   # two simulated players: plant, harvest, sell, ste
 - At night 12 **sleepwalking villagers** wander the path and the gaps between plots. Raiders can disguise as a villager (V) to shuffle around at villager speed without wobbling. A farmer who grabs a real villager loses 2.5 seconds apologising.
 - Farmers can only catch a disguised raider who is inside their lantern cone. A catch returns the stolen crops and pays a 40-coin bounty.
 - A farm can lose at most 20% of its ripe crops per night (at least 1).
+- **Shop gear** (by day): bear trap (40 coins, max 3) holds a raider in place for 3 seconds and is invisible to other players until it snaps; noise chime (30, max 2) pings your screen when a raider passes within 80 px; guard dog (120, max 1) sits beside your plot and barks (a ripple everyone sees) when a raider *moves* within 180 px of it. Sprung traps are cleared at dawn. Gear goes in your pocket and must be placed within 70 px of your own plot.
 - With fewer than 4 players, bot raiders join at night so there is always someone to hunt.
 - Dawn shows the best steal and the best catch.
 
@@ -55,14 +64,13 @@ src/shared/   config.ts (constants, map, crop list, lantern rule) and types.ts (
 src/server/   index.ts (HTTP + rooms), room.ts (all game rules, server-authoritative), ws.ts (WebSocket)
 src/client/   main.ts (input, canvas drawing, HUD)
 public/       index.html, style.css (compiled JS goes to public/js)
-scripts/      smoke-test.mjs
+scripts/      smoke-test.mjs, gear-test.mjs, lib.mjs (simulated players)
 ```
 
 The prototype has **no runtime dependencies**: a small built-in WebSocket server and Canvas 2D drawing. The plan is to move to Phaser (client) and Colyseus (server) once the loop is proven fun; the message format and the server-authoritative rules are designed to carry over.
 
 ## Next
 
-- Traps, a guard dog
 - Accounts and saved farms, offline growth
 - Pixel-art sprites and sound
 - Discord Activity, then mobile (Capacitor) and Steam (Electron)

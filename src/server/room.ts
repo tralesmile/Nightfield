@@ -7,10 +7,11 @@ import {
   MUTATION_CHANCE, MUTATION_MULT, PHASE_SECONDS, PLAYER_COLORS, PLAYER_RADIUS, PLAYER_SPEED,
   PLOT_COLS, PLOT_ROWS, PROP_KINDS, SHOP, START_COINS, STATION_RANGE, STEAL_CAP_SHARE, WORLD_H,
   WORLD_W, plotRect, staticProps, tileCenter, VILLAGER_COUNT, VILLAGER_SPEED, villagerWaypoints,
-  WRONG_CATCH_COOLDOWN, type DisguiseKind,
+  WRONG_CATCH_COOLDOWN, type DisguiseKind, SHOP_ITEMS, TRAP_STUN, TRAP_RADIUS, CHIME_RANGE,
+  CHIME_COOLDOWN, DOG_RANGE, DOG_COOLDOWN, GEAR_PLACE_RANGE, distToPlot, dogSpot,
 } from "../shared/config.js";
 import type {
-  ClientMsg, CropView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
+  ClientMsg, CropView, GearView, Item, Phase, PlayerView, PropView, Role, ServerMsg, VillagerView,
 } from "../shared/types.js";
 import type { Socket } from "./ws.js";
 
@@ -20,6 +21,7 @@ const TIME_SCALE = FAST ? FAST_DIVISOR : 1;
 const DAY_SECONDS = Number(process.env.DAY_S) || PHASE_SECONDS.day / TIME_SCALE;
 const NIGHT_SECONDS = Number(process.env.NIGHT_S) || PHASE_SECONDS.night / TIME_SCALE;
 const BOTS = process.env.BOTS !== "0";
+const FIRST_COINS = Number(process.env.START_COINS) || START_COINS; // test setting
 const TICK_MS = 50;
 const SEND_EVERY = 2; // send state every 2 ticks (10 per second)
 
@@ -48,6 +50,20 @@ interface Player {
   botThink: number;
   botStyle: "prop" | "villager";
   catchCooldown: number;
+  stuck: number; // seconds left in a bear trap
+  pocket: { trap: number; chime: number };
+  dog: boolean;
+  dogCooldown: number;
+}
+
+interface Gear {
+  kind: "trap" | "chime";
+  owner: string;
+  plot: number;
+  x: number;
+  y: number;
+  sprung: boolean;
+  cooldown: number;
 }
 
 interface Villager {
@@ -81,6 +97,7 @@ export class Room {
   private night = 0;
   private stealLeft = new Map<number, number>();
   private villagers: Villager[] = [];
+  private gear: Gear[] = [];
   private timer: NodeJS.Timeout;
   private tickCount = 0;
 
@@ -111,9 +128,9 @@ export class Room {
     const p: Player = {
       id, name, color: PLAYER_COLORS[plot], x: r.x + r.w / 2, y: r.y + r.h + 26, dx: 0, dy: 0,
       face: Math.PI / 2, role: this.phase === "night" ? "farmer" : "none", disguise: null,
-      carrying: [], caught: false, coins: START_COINS, inv: [], seed: 0, plot, bot: false, socket,
+      carrying: [], caught: false, coins: FIRST_COINS, inv: [], seed: 0, plot, bot: false, socket,
       lastRaidNight: this.night, nightStolen: 0, nightCatches: 0, botThink: 0, botStyle: "prop",
-      catchCooldown: 0,
+      catchCooldown: 0, stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0,
     };
     this.players.set(id, p);
     send(socket, { t: "welcome", id, room: this.code });
@@ -127,6 +144,7 @@ export class Room {
     this.players.delete(p.id);
     for (const key of [...this.crops.keys()]) if (key.startsWith(`${p.plot}:`)) this.crops.delete(key);
     this.props = this.props.filter((pr) => pr.owner !== p.id);
+    this.gear = this.gear.filter((g) => g.owner !== p.id);
     this.broadcast({ t: "event", text: `${p.name} left` });
     if (this.humanCount === 0) {
       clearInterval(this.timer);
@@ -170,6 +188,12 @@ export class Room {
       case "bale":
         this.placeBale(p);
         break;
+      case "buy":
+        this.buy(p, String(msg.item));
+        break;
+      case "place":
+        if (msg.kind === "trap" || msg.kind === "chime") this.placeGear(p, msg.kind);
+        break;
       case "chat": {
         const t = cleanText(String(msg.text ?? ""), 120);
         if (t) this.broadcast({ t: "chat", from: p.name, color: p.color, text: t });
@@ -196,7 +220,7 @@ export class Room {
       return;
     }
     if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) < STATION_RANGE) {
-      return this.placeBale(p, true);
+      return this.tell(p, "Pick something from the shop list.");
     }
     const tile = this.nearestTile(p, p.plot);
     if (tile < 0) return this.tell(p, "Walk onto your plot to plant or harvest.");
@@ -229,6 +253,86 @@ export class Room {
       : { x: p.x, y: p.y };
     this.props.push({ x: Math.round(at.x), y: Math.round(at.y), kind: "bale", owner: p.id });
     this.tell(p, "Hay bale placed: raiders hide in these, but so can you spot them");
+  }
+
+  private buy(p: Player, id: string): void {
+    const item = SHOP_ITEMS.find((it) => it.id === id);
+    if (!item) return;
+    if (this.phase !== "day") return this.tell(p, "The shop is closed at night");
+    if (Math.hypot(p.x - SHOP.x, p.y - SHOP.y) >= STATION_RANGE) return this.tell(p, "Walk to the shop first");
+    if (item.id === "bale") return this.placeBale(p, true);
+    if (this.ownedCount(p, item.id) >= item.max) return this.tell(p, `You can own at most ${item.max} of those`);
+    if (p.coins < item.cost) return this.tell(p, `${item.name} costs ${item.cost} coins`);
+    p.coins -= item.cost;
+    if (item.id === "dog") {
+      p.dog = true;
+      return this.tell(p, "A guard dog now watches your plot. It barks when raiders move close.");
+    }
+    p.pocket[item.id]++;
+    this.tell(p, `${item.name} in your pocket. Stand by your plot and use ${item.id === "trap" ? "Set trap (T)" : "Hang chime (C)"}.`);
+  }
+
+  private ownedCount(p: Player, id: string): number {
+    if (id === "bale") return this.props.filter((pr) => pr.owner === p.id).length;
+    if (id === "dog") return p.dog ? 1 : 0;
+    if (id === "trap" || id === "chime") {
+      return p.pocket[id] + this.gear.filter((g) => g.owner === p.id && g.kind === id).length;
+    }
+    return 0;
+  }
+
+  private placeGear(p: Player, kind: "trap" | "chime"): void {
+    if (this.phase !== "day") return this.tell(p, "Set traps and chimes by day");
+    if (p.pocket[kind] <= 0) return this.tell(p, `No ${kind === "trap" ? "bear traps" : "chimes"} in your pocket. Buy them at the shop.`);
+    if (p.plot < 0 || distToPlot(p.plot, p.x, p.y) > GEAR_PLACE_RANGE) return this.tell(p, "Stand on or next to your own plot to place it");
+    if (this.gear.some((g) => Math.hypot(g.x - p.x, g.y - p.y) < 24)) return this.tell(p, "Too close to other gear");
+    p.pocket[kind]--;
+    this.gear.push({ kind, owner: p.id, plot: p.plot, x: Math.round(p.x), y: Math.round(p.y), sprung: false, cooldown: 0 });
+    this.tell(p, kind === "trap" ? "Bear trap set. Raiders cannot see it." : "Noise chime hung. You will hear raiders pass.");
+  }
+
+  /** Traps, chimes and dogs react to raiders at night. */
+  private updateGear(dt: number): void {
+    const raiders = [...this.players.values()].filter((o) => o.role === "raider" && !o.caught);
+    for (const g of this.gear) {
+      if (g.cooldown > 0) g.cooldown -= dt;
+      if (g.sprung) continue;
+      for (const r of raiders) {
+        if (r.id === g.owner) continue;
+        const d = Math.hypot(r.x - g.x, r.y - g.y);
+        if (g.kind === "trap" && d < TRAP_RADIUS && r.stuck <= 0) {
+          g.sprung = true;
+          r.stuck = TRAP_STUN;
+          r.dx = r.dy = 0;
+          this.tell(r, "SNAP! A bear trap holds you for 3 seconds.", true);
+          const owner = this.players.get(g.owner);
+          if (owner) this.tell(owner, `Your bear trap caught ${r.name}!`);
+          this.broadcast({ t: "fx", kind: "trap", x: g.x, y: g.y });
+          break;
+        }
+        if (g.kind === "chime" && d < CHIME_RANGE && g.cooldown <= 0) {
+          g.cooldown = CHIME_COOLDOWN;
+          const owner = this.players.get(g.owner);
+          if (owner?.socket) {
+            send(owner.socket, { t: "fx", kind: "chime", x: g.x, y: g.y });
+            this.tell(owner, "Ding! Your noise chime rang: a raider is near your plot.");
+          }
+          break;
+        }
+      }
+    }
+    for (const p of this.players.values()) {
+      if (!p.dog) continue;
+      if (p.dogCooldown > 0) { p.dogCooldown -= dt; continue; }
+      const spot = dogSpot(p.plot);
+      const r = plotRect(p.plot);
+      const moving = raiders.some((o) => o.id !== p.id && (o.dx !== 0 || o.dy !== 0) && o.stuck <= 0 &&
+        Math.hypot(o.x - (r.x + r.w / 2), o.y - (r.y + r.h / 2)) < DOG_RANGE);
+      if (moving) {
+        p.dogCooldown = DOG_COOLDOWN;
+        this.broadcast({ t: "fx", kind: "bark", x: spot.x, y: spot.y });
+      }
+    }
   }
 
   private steal(p: Player): void {
@@ -303,10 +407,14 @@ export class Room {
       if (crop.growth < max) crop.growth = Math.min(max, crop.growth + dt * TIME_SCALE);
     }
 
-    if (this.phase === "night") this.moveVillagers(dt);
+    if (this.phase === "night") {
+      this.moveVillagers(dt);
+      this.updateGear(dt);
+    }
 
     for (const p of this.players.values()) {
       if (p.catchCooldown > 0) p.catchCooldown -= dt;
+      if (p.stuck > 0) p.stuck -= dt;
       if (p.bot) this.thinkBot(p, dt);
       this.move(p, dt);
       if (this.phase === "night" && p.role === "raider" && !p.caught && p.x < FOREST_W && p.carrying.length) {
@@ -322,7 +430,7 @@ export class Room {
   }
 
   private move(p: Player, dt: number): void {
-    if (p.caught) return;
+    if (p.caught || p.stuck > 0) return;
     const speed = p.disguise === "villager" ? VILLAGER_SPEED : p.disguise ? DISGUISED_SPEED : PLAYER_SPEED;
     p.x = clamp(p.x + p.dx * speed * dt, PLAYER_RADIUS, WORLD_W - PLAYER_RADIUS);
     p.y = clamp(p.y + p.dy * speed * dt, PLAYER_RADIUS, WORLD_H - PLAYER_RADIUS);
@@ -377,6 +485,7 @@ export class Room {
       p.disguise = null;
       p.carrying = [];
       p.catchCooldown = 0;
+      p.stuck = 0;
       p.botStyle = Math.random() < 0.5 ? "villager" : "prop";
       if (p.bot || raiders.has(p.id)) {
         p.role = "raider";
@@ -411,6 +520,7 @@ export class Room {
     this.phase = "dawn";
     this.timeLeft = PHASE_SECONDS.dawn; // dawn is short in every mode
     this.villagers = [];
+    this.gear = this.gear.filter((g) => !g.sprung);
     const all = [...this.players.values()];
     const thief = all.reduce<Player | null>((b, p) => (p.nightStolen > (b?.nightStolen ?? 0) ? p : b), null);
     const catcher = all.reduce<Player | null>((b, p) => (p.nightCatches > (b?.nightCatches ?? 0) ? p : b), null);
@@ -450,6 +560,7 @@ export class Room {
       x: 60, y: 200, dx: 0, dy: 0, face: 0, role: "raider", disguise: null, carrying: [], caught: false,
       coins: 0, inv: [], seed: 0, plot: -1, bot: true, socket: null, lastRaidNight: 0, nightStolen: 0,
       nightCatches: 0, botThink: 0, botStyle: Math.random() < 0.5 ? "villager" : "prop", catchCooldown: 0,
+      stuck: 0, pocket: { trap: 0, chime: 0 }, dog: false, dogCooldown: 0,
     };
     this.players.set(id, bot);
   }
@@ -529,7 +640,8 @@ export class Room {
     const players: PlayerView[] = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, color: p.color, x: Math.round(p.x), y: Math.round(p.y),
       face: Math.round(p.face * 100) / 100, role: p.role, disguise: p.disguise,
-      moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught, plot: p.plot,
+      moving: p.dx !== 0 || p.dy !== 0, carrying: p.carrying.length, caught: p.caught,
+      stuck: p.stuck > 0, plot: p.plot,
       bot: p.bot,
     }));
     const crops: CropView[] = [];
@@ -546,9 +658,21 @@ export class Room {
       t: "state" as const, phase: this.phase, timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
       night: this.night, players, crops, props: this.props, villagers,
     };
+    const dogs: GearView[] = [];
+    for (const p of this.players.values()) if (p.dog) dogs.push({ k: "dog", ...dogSpot(p.plot), plot: p.plot });
     for (const p of this.players.values()) {
       if (!p.socket) continue;
-      send(p.socket, { ...base, me: { coins: p.coins, inv: p.inv, seed: p.seed } });
+      const gear: GearView[] = [...dogs];
+      for (const g of this.gear) {
+        const mine = g.owner === p.id;
+        if (g.kind === "trap" && !mine && !g.sprung) continue; // hidden traps
+        gear.push({ k: g.kind, x: g.x, y: g.y, plot: g.plot, ...(mine ? { mine: 1 as const } : {}), ...(g.sprung ? { sprung: 1 as const } : {}) });
+      }
+      const owned: Record<string, number> = {};
+      for (const it of SHOP_ITEMS) owned[it.id] = this.ownedCount(p, it.id);
+      send(p.socket, {
+        ...base, gear, me: { coins: p.coins, inv: p.inv, seed: p.seed, pocket: p.pocket, owned },
+      });
     }
   }
 
