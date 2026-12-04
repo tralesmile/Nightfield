@@ -10,7 +10,7 @@ import { isMuted, play, setMuted, unlockAudio } from "./sound.js";
 import { initJoystick, stick } from "./touch.js";
 import { buildBackground, NIGHT_LIGHTS } from "./world.js";
 import {
-  blit, dogSprite, fenceSprite, growthStage, plankSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
+  blit, dogSprite, fenceSprite, growthStage, plankSprite, toolSprite, grassTile, pathTile, playerSprite, propSprite, ripeSprite, soilTile, sproutSprite,
   stallSprite, treeSprite, villagerSprite, witheredSprite, animalSprite,
 } from "./sprites.js";
 
@@ -261,6 +261,12 @@ function onMessage(msg: ServerMsg): void {
       toast(msg.text, msg.big);
       break;
     case "fx": {
+      if (msg.kind === "plant" || msg.kind === "harvest" || msg.kind === "steal") {
+        // whoever stands closest to the sound swings a tool
+        let best: PlayerView | null = null, bd = 70;
+        for (const p of state?.players ?? []) { const d = Math.hypot(p.x - msg.x, p.y - msg.y); if (d < bd) { bd = d; best = p; } }
+        if (best) swings.set(best.id, { at: performance.now(), tool: msg.kind === "plant" ? "hoe" : msg.kind === "harvest" ? "sickle" : "sack" });
+      }
       if (msg.kind === "bark" || msg.kind === "chime" || msg.kind === "trap" || msg.kind === "wither" || msg.kind === "exorcise") {
         ripples.push({ kind: msg.kind, x: msg.x, y: msg.y, t0: performance.now() / 1000 });
         if (ripples.length > 20) ripples.shift();
@@ -902,9 +908,25 @@ function drawWorld(t: number): void {
     drawAnimal(pos.x, pos.y, ANIMAL_KINDS[kind], face / 100, moving === 1, t + i * 0.37, null);
   });
 
-  // players
+  // players, back to front
   const me = state.players.find((p) => p.id === myId);
-  for (const p of state.players) drawPlayer(p, me, t);
+  drawDust();
+  for (const p of [...state.players].sort((a, b) => a.y - b.y)) drawPlayer(p, me, t);
+}
+
+/** Tool swings (after planting, harvesting or stealing) and dust puffs behind runners. */
+const swings = new Map<string, { at: number; tool: "hoe" | "sickle" | "sack" }>();
+const dust: { x: number; y: number; t0: number }[] = [];
+function drawDust(): void {
+  const now = performance.now();
+  while (dust.length && now - dust[0].t0 > 450) dust.shift();
+  if (dust.length > 60) dust.splice(0, dust.length - 60);
+  for (const d of dust) {
+    const k = (now - d.t0) / 450;
+    ctx.fillStyle = `rgba(225, 210, 170, ${0.5 * (1 - k)})`;
+    const r = 2 + k * 4;
+    ctx.fillRect(Math.round(d.x - r), Math.round(d.y - k * 6 - r / 2), Math.round(r * 2), Math.round(r));
+  }
 }
 
 /** When a crop reaches a new growth stage it pops: a quick squash-and-stretch bounce. */
@@ -1146,31 +1168,51 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
     else drawProp(pos.x, pos.y, p.disguise, wobble, outline);
     return;
   }
-  // body: a pixel-art farmer, walking when moving, facing left or right
+  // body: a pixel-art farmer (drawn at 3x), walking when moving, breathing when still, swinging a tool after acting
   ctx.globalAlpha = p.caught ? 0.4 : 1;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.beginPath();
-  ctx.ellipse(pos.x, pos.y + 13, 12, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(pos.x, pos.y + 13, 13, 5, 0, 0, Math.PI * 2);
   ctx.fill();
   if (isMe) {
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y + 13, 15, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(pos.x, pos.y + 13, 16, 6, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
   const look = p.role === "farmer" || p.role === "ghost" ? "farmer" : p.role === "raider" ? "raider" : "none";
-  const frame = p.moving && !p.stuck && !p.caught ? Math.floor(t * 9) : 0;
+  const sw = swings.get(p.id);
+  const swingK = sw ? (performance.now() - sw.at) / 380 : 1;
+  const walking = p.moving && !p.stuck && !p.caught;
+  const frame = swingK < 1 ? 4 : walking ? Math.floor(t * 9) : 0;
   const shirt = COSMETICS.find((c) => c.id === p.outfit)?.color ?? p.color;
-  blit(ctx, playerSprite(shirt, look, frame, p.hat), pos.x, pos.y - 3, 2, Math.cos(p.face) < -0.05);
+  const left = Math.cos(p.face) < -0.05;
+  const dir = left ? -1 : 1;
+  const breathe = walking || swingK < 1 ? 0 : Math.sin(t * 2.6 + p.id.length) > 0.6 ? -1 : 0;
+  const img = playerSprite(shirt, look, frame, p.hat);
+  blit(ctx, img, pos.x, pos.y + 13 - (img.height * 3) / 2 + breathe, 3, left);
+  if (walking && Math.random() < 0.2) dust.push({ x: pos.x - dir * 8, y: pos.y + 12, t0: performance.now() });
+  // the hand: a swinging tool, or a lantern for farmers at night
+  const hx = pos.x + dir * 15, hy = pos.y - 2;
+  if (swingK < 1 && sw) {
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.scale(dir, 1);
+    ctx.rotate(-1.1 + swingK * 1.9);
+    blit(ctx, toolSprite(sw.tool), 4, -8, 2.5);
+    ctx.restore();
+  } else if (state?.phase === "night" && (p.role === "farmer" || p.role === "ghost") && !p.caught) {
+    blit(ctx, toolSprite("lantern"), hx, hy + 2 + Math.sin(t * 5) * (walking ? 1.5 : 0.4), 2.5);
+  }
   if (p.carrying > 0) {
     // a loot sack per stolen crop
     for (let i = 0; i < p.carrying; i++) {
       const lx = pos.x - 9 + i * 9;
       ctx.fillStyle = "#3a2414";
-      ctx.fillRect(lx - 4, pos.y - 30, 8, 7);
+      ctx.fillRect(lx - 4, pos.y - 44, 8, 7);
       ctx.fillStyle = "#ffd76a";
-      ctx.fillRect(lx - 3, pos.y - 29, 6, 5);
+      ctx.fillRect(lx - 3, pos.y - 43, 6, 5);
     }
   }
   ctx.globalAlpha = 1;
@@ -1273,10 +1315,10 @@ function drawLabels(me: PlayerView): void {
     const label = p.away ? `${p.name} (reconnecting...)` : p.caught ? `${p.name} (caught)` : p.stuck ? `${p.name} (trapped!)` : p.name;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     const w = ctx.measureText(label).width + 10;
-    roundRect(pos.x - w / 2, pos.y + 18, w, 16, 5);
+    roundRect(pos.x - w / 2, pos.y + 20, w, 16, 5);
     ctx.fill();
     ctx.fillStyle = "#fff";
-    ctx.fillText(label, pos.x, pos.y + 30);
+    ctx.fillText(label, pos.x, pos.y + 32);
   }
   drawRipples(performance.now() / 1000);
   const hint = contextHint(me);
@@ -1285,10 +1327,10 @@ function drawLabels(me: PlayerView): void {
     ctx.font = "bold 13px system-ui";
     const w = ctx.measureText(hint).width + 16;
     ctx.fillStyle = "rgba(244, 211, 94, 0.95)";
-    roundRect(mp.x - w / 2, mp.y - 50, w, 20, 6);
+    roundRect(mp.x - w / 2, mp.y - 64, w, 20, 6);
     ctx.fill();
     ctx.fillStyle = "#2a2116";
-    ctx.fillText(hint, mp.x, mp.y - 35);
+    ctx.fillText(hint, mp.x, mp.y - 49);
   }
   ctx.restore();
 }

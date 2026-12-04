@@ -62,8 +62,8 @@ const SKIN = "#ffd2a1";
 
 const HEAD: Grid = [
   "....oooo....",
-  "...ohhhho...",
-  "..ohhhhhho..",
+  "...oHHhho...",
+  "..ohHhhhho..",
   "..ohhssesso.",
   "..ohsssssso.",
   "...ossssso..",
@@ -86,17 +86,17 @@ const MASK: Grid = [
 ];
 const TORSO: Grid = [
   "...occccoo..",
-  "..occcccco..",
-  ".soccCcccos.",
-  ".soccCcccos.",
-  "..occcccco..",
+  "..oCccccco..",
+  ".soCcCcccos.",
+  ".soCcCcccos.",
+  "..okkkkkko..",
 ];
 const TORSO_SWING: Grid = [
   "...occccoo..",
-  "..occcccco..",
-  "..occCcccos.",
-  ".socCccccos.",
-  ".s.occccco..",
+  "..oCccccco..",
+  "..oCcCccccss",
+  ".soCcCcccoo.",
+  ".s.okkkkko..",
 ];
 const LEGS_STAND: Grid = [
   "...oppppo...",
@@ -129,15 +129,15 @@ const HATS: Record<string, { rows: Grid; pal: Palette }> = {
  * `outfit` is the shirt colour; `hatColor` overrides the farmer's straw hat.
  */
 export function playerSprite(outfit: string, look: Look, frame: number, hat = ""): HTMLCanvasElement {
-  const f = frame % 4;
+  const f = frame === 4 ? 4 : frame % 4; // frame 4: standing with the arm out (tool swing)
   const cosmetic = look !== "raider" ? HATS[hat] : undefined; // raiders hide behind a mask, no hats
   return sprite(`p:${outfit}:${look}:${f}:${cosmetic ? hat : ""}`, () => {
     let head = look === "farmer" ? HAT : look === "raider" ? MASK : HEAD;
     if (cosmetic) head = [...cosmetic.rows, ...HEAD.slice(3)];
-    const torso = f === 3 ? TORSO_SWING : TORSO;
+    const torso = f === 3 || f === 4 ? TORSO_SWING : TORSO;
     const legs = f === 1 || f === 3 ? LEGS_STRIDE : LEGS_STAND;
     return render([...head, ...torso, ...legs], {
-      o: OUT, h: "#6b4226", s: SKIN, e: "#1a1a1a", c: outfit, C: shade(outfit, 0.72),
+      o: OUT, h: "#6b4226", H: "#8a5a34", k: "#4a3020", s: SKIN, e: "#1a1a1a", c: outfit, C: shade(outfit, 0.72),
       p: "#3d4b6e", b: "#2b1d14", y: "#ecd27a", Y: "#b8963c", m: "#1a1a1a", w: "#ffffff",
       ...(cosmetic?.pal ?? {}),
     });
@@ -626,4 +626,16 @@ export function animalSprite(kind: string, frame: number): HTMLCanvasElement {
   const a = ANIMALS[kind] ?? ANIMALS.chicken;
   const f = frame % 2;
   return sprite(`animal:${kind}:${f}`, () => render([...a.body, ...a.legs[f]], a.pal));
+}
+
+// ---------- hand-held things ----------
+
+/** Tools drawn in a farmer's hand: a hoe for planting, a sickle for harvesting, a sack for stealing, a lantern at night. */
+export function toolSprite(kind: "hoe" | "sickle" | "sack" | "lantern"): HTMLCanvasElement {
+  return sprite(`tool:${kind}`, () => {
+    if (kind === "hoe") return render(["ooooo..", "oiiiio.", "ooooobo", ".....bo", ".....bo", ".....bo", ".....bo", ".....bo", ".....oo"], { o: OUT, i: "#a7adb8", b: "#8f5c2c" });
+    if (kind === "sickle") return render(["..ooo..", ".oiiio.", "oio.oio", "oo...oi", "......o", "....bo.", "...bo..", "..bo...", "..oo..."], { o: OUT, i: "#c9ced8", b: "#8f5c2c" });
+    if (kind === "sack") return render([".oo..", "oBBo.", "oBbBo", "oBBBo", ".ooo."], { o: OUT, B: "#b08a50", b: "#8a6a3a" });
+    return render(["..o..", ".ooo.", "oyYyo", "oYWYo", "oyYyo", ".ooo."], { o: OUT, y: "#c79f38", Y: "#ffd76a", W: "#fff6cf" });
+  });
 }
