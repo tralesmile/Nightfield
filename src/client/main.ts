@@ -770,6 +770,23 @@ function drawRain(t: number, W: number, H: number): void {
     ctx.lineTo(x - 4, y + 14);
   }
   ctx.stroke();
+  // splashes: little rings that appear on the ground and spread
+  ctx.strokeStyle = "rgba(210, 230, 255, 0.5)";
+  ctx.lineWidth = 1;
+  const slots = Math.round((W * H) / 14000);
+  for (let i = 0; i < slots; i++) {
+    const life = 0.35;
+    const phase = (t + i * 0.137) / life;
+    const gen = Math.floor(phase);
+    const k = phase - gen;
+    const x = ((i * 7919 + gen * 104729) % 10007) / 10007 * W;
+    const y = ((i * 6007 + gen * 7727) % 10009) / 10009 * H;
+    ctx.globalAlpha = 1 - k;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2 + k * 6, 1 + k * 2.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 }
 
 function lerpPos(p: { id: string; x: number; y: number }): { x: number; y: number } {
@@ -1218,64 +1235,105 @@ function drawPlayer(p: PlayerView, me: PlayerView | undefined, t: number): void 
   ctx.globalAlpha = 1;
 }
 
-/** Night: everything is dark except your own light, farmers' lanterns, and glowing things. */
+/**
+ * Night lighting. The world is first tinted moonlit blue, then a light map is laid over it: a dark
+ * layer with soft holes cut where light falls (lantern beams, your own glow, ripe crops, windows,
+ * lamps), and finally warm colour is added inside those lights.
+ */
 function drawDarkness(me: PlayerView, t: number, alpha = 0.88): void {
   if (!state) return;
   const W = dark.width;
   const H = dark.height;
-  dctx.setTransform(1, 0, 0, 1, 0, 0);
-  dctx.globalCompositeOperation = "source-over";
-  dctx.clearRect(0, 0, W, H);
-  dctx.fillStyle = `rgba(6, 10, 32, ${alpha})`;
-  dctx.fillRect(0, 0, W, H);
-  dctx.globalCompositeOperation = "destination-out";
   const k = cam.scale * dpr;
   const toS = (x: number, y: number) => ({ x: (x - cam.x) * k + W / 2, y: (y - cam.y) * k + H / 2 });
-  const hole = (x: number, y: number, r: number, a = 1) => {
-    const s = toS(x, y);
-    const g = dctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * k);
-    g.addColorStop(0, `rgba(0,0,0,${a})`);
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    dctx.fillStyle = g;
-    dctx.beginPath();
-    dctx.arc(s.x, s.y, r * k, 0, Math.PI * 2);
-    dctx.fill();
-  };
-  const cone = (p: PlayerView, a: number) => {
-    const pos = smooth.get(p.id) ?? p;
-    const s = toS(pos.x, pos.y);
-    const g = dctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, LANTERN_RANGE * k);
-    g.addColorStop(0, `rgba(0,0,0,${a})`);
-    g.addColorStop(0.75, `rgba(0,0,0,${a * 0.8})`);
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    dctx.fillStyle = g;
-    dctx.beginPath();
-    dctx.moveTo(s.x, s.y);
-    dctx.arc(s.x, s.y, LANTERN_RANGE * k, p.face - LANTERN_HALF_ANGLE, p.face + LANTERN_HALF_ANGLE);
-    dctx.closePath();
-    dctx.fill();
-  };
+  const lights: { x: number; y: number; r: number; a: number; warm: string }[] = [];
+  const cones: { x: number; y: number; face: number; a: number }[] = [];
 
   const mePos = smooth.get(me.id) ?? me;
-  hole(mePos.x, mePos.y, me.role === "raider" ? 110 : 80, 0.95);
+  lights.push({ x: mePos.x, y: mePos.y, r: me.role === "raider" ? 110 : 80, a: 0.95, warm: "" });
   for (const p of state.players) {
-    if ((p.role === "farmer" || p.role === "ghost") && !p.caught) cone(p, p.id === myId ? 1 : 0.55);
-    if (p.carrying > 0 && !p.caught) hole((smooth.get(p.id) ?? p).x, (smooth.get(p.id) ?? p).y, 34, 0.8);
-  }
-  // ripe golden crops glow, which is why raiders want them
-  for (const [plot, tile, , progress, mut] of state.crops) {
-    if (progress >= 100) {
-      const c = tileCenter(plot, tile);
-      // golden and glowing crops shine far; frozen ones glint a little
-      const big = mut >= 2;
-      hole(c.x, c.y, big ? 38 + Math.sin(t * 4) * 4 : mut === 1 ? 26 : 18, big ? 0.9 : mut === 1 ? 0.7 : 0.5);
+    const pos = smooth.get(p.id) ?? p;
+    if ((p.role === "farmer" || p.role === "ghost") && !p.caught) {
+      const hand = { x: pos.x + (Math.cos(p.face) < -0.05 ? -15 : 15), y: pos.y };
+      cones.push({ x: hand.x, y: hand.y, face: p.face, a: p.id === myId ? 1 : 0.6 });
+      lights.push({ x: hand.x, y: hand.y, r: 46, a: 0.7, warm: "255, 196, 110" });
     }
+    if (p.carrying > 0 && !p.caught) lights.push({ x: pos.x, y: pos.y, r: 34, a: 0.8, warm: "255, 215, 106" });
   }
-  hole(MARKET.x, MARKET.y - 30, 60, 0.6);
-  hole(SHOP.x, SHOP.y - 30, 60, 0.6);
+  // ripe crops glow, which is why raiders want them; golden and glowing ones shine far
+  for (const [plot, tile, , progress, mut] of state.crops) {
+    if (progress < 100) continue;
+    const c = tileCenter(plot, tile);
+    const big = mut >= 2;
+    lights.push({
+      x: c.x, y: c.y, r: big ? 38 + Math.sin(t * 4) * 4 : mut === 1 ? 26 : 18, a: big ? 0.9 : mut === 1 ? 0.7 : 0.5,
+      warm: mut === 2 ? "166, 255, 92" : mut === 1 ? "170, 220, 255" : "255, 200, 90",
+    });
+  }
+  for (const l of NIGHT_LIGHTS) lights.push({ x: l.x, y: l.y, r: l.r * (1 + Math.sin(t * 7 + l.x) * 0.03), a: 0.75, warm: "255, 190, 100" });
+  lights.push({ x: MARKET.x, y: MARKET.y - 30, r: 60, a: 0.6, warm: "255, 170, 90" }, { x: SHOP.x, y: SHOP.y - 30, r: 60, a: 0.6, warm: "255, 170, 90" });
+
+  // lantern beams: layered wedges, a little wider and fainter each layer, for a soft edge
+  const beam = (c: (typeof cones)[number], target: CanvasRenderingContext2D, color: (a: number) => string) => {
+    const s = toS(c.x, c.y);
+    const R = LANTERN_RANGE * k;
+    for (const [spread, a] of [[1.32, 0.1], [1.18, 0.15], [1.05, 0.2], [0.92, 0.22], [0.78, 0.18], [0.6, 0.15]] as const) {
+      const r = R * (1 + (spread - 1) * 0.25);
+      const g = target.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+      g.addColorStop(0, color(a * c.a));
+      g.addColorStop(0.7, color(a * c.a * 0.85));
+      g.addColorStop(1, color(0));
+      target.fillStyle = g;
+      target.beginPath();
+      target.moveTo(s.x, s.y);
+      target.arc(s.x, s.y, r, c.face - LANTERN_HALF_ANGLE * spread, c.face + LANTERN_HALF_ANGLE * spread);
+      target.closePath();
+      target.fill();
+    }
+  };
+  // a mask over the screen in one colour, with soft holes where the light falls
+  const mask = (fill: string) => {
+    dctx.setTransform(1, 0, 0, 1, 0, 0);
+    dctx.globalCompositeOperation = "source-over";
+    dctx.clearRect(0, 0, W, H);
+    dctx.fillStyle = fill;
+    dctx.fillRect(0, 0, W, H);
+    dctx.globalCompositeOperation = "destination-out";
+    for (const l of lights) {
+      const s = toS(l.x, l.y);
+      const g = dctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, l.r * k);
+      g.addColorStop(0, `rgba(0,0,0,${l.a})`);
+      g.addColorStop(0.5, `rgba(0,0,0,${l.a * 0.7})`);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      dctx.fillStyle = g;
+      dctx.fillRect(s.x - l.r * k, s.y - l.r * k, l.r * k * 2, l.r * k * 2);
+    }
+    for (const c of cones) beam(c, dctx, (a) => `rgba(0,0,0,${a * 1.5})`);
+  };
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // 1. moonlight: a cool blue grade, lifted where light falls
+  mask(`rgba(100, 122, 200, ${Math.min(1, alpha * 1.1)})`);
+  ctx.globalCompositeOperation = "multiply";
   ctx.drawImage(dark, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  // 2. darkness, with the same soft holes
+  mask(`rgba(4, 8, 30, ${alpha * 0.9})`);
+  ctx.drawImage(dark, 0, 0);
+
+  // 3. warm colour inside the lights
+  ctx.globalCompositeOperation = "lighter";
+  for (const l of lights) {
+    if (!l.warm) continue;
+    const s = toS(l.x, l.y);
+    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, l.r * k * 0.9);
+    g.addColorStop(0, `rgba(${l.warm}, 0.22)`);
+    g.addColorStop(1, `rgba(${l.warm}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(s.x - l.r * k, s.y - l.r * k, l.r * k * 2, l.r * k * 2);
+  }
+  for (const c of cones) beam(c, ctx, (a) => `rgba(255, 200, 120, ${a * 0.16})`);
+  ctx.globalCompositeOperation = "source-over";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
